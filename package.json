@@ -1,0 +1,41 @@
+{
+  "name": "barbearia-marcacoes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema de marcações online para barbearia",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "seed": "node src/db/seed.js",
+    "hash-password": "node scripts/hash-password.js",
+    "review:run": "node scripts/run-review-job.js",
+    "test": "node --test \"test/*.test.js\"",
+    "backup": "node scripts/backup.js",
+    "vapid-keys": "node scripts/vapid-keys.js",
+    "reset-password": "node scripts/reset-password.js",
+    "reset-2fa": "node scripts/reset-2fa.js",
+    "build:netlify": "node scripts/build-netlify.js"
+  },
+  "dependencies": {
+    "@fontsource/cormorant-garamond": "^5.3.0",
+    "@fontsource/manrope": "^5.3.0",
+    "@libsql/client": "^0.18.0",
+    "@netlify/functions": "^6.0.2",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^18.0.7",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.1",
+    "helmet": "^8.3.0",
+    "luxon": "^3.7.2",
+    "node-cron": "^4.6.0",
+    "qrcode": "^1.5.4",
+    "resend": "^6.32.1",
+    "serverless-http": "^4.0.0",
+    "web-push": "^3.6.7"
+  }
+}

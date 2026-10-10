@@ -1,0 +1,272 @@
+'use strict';
+const express = require('express');
+const { config } = require('../config');
+const clock = require('../lib/clock');
+const time = require('../lib/time');
+const session = require('../lib/session');
+const { HttpError, toInt } = require('../lib/validate');
+const availability = require('../services/availability');
+const bookings = require('../services/bookings');
+const admin = require('../services/admin');
+const push = require('../notifiers/push');
+const auth = require('../services/auth');
+const twofactor = require('../services/twofactor');
+
+const router = express.Router();
+
+/* ---------- Autenticação ---------- */
+
+router.post('/login', async (req, res) => {
+  const db = req.app.locals.db;
+  if (!(await auth.getAdminHash(db))) throw new HttpError(503, 'O login está desativado: falta configurar ADMIN_PASSWORD_HASH no .env.');
+  const password = req.body && req.body.password;
+  if (typeof password !== 'string' || !password || password.length > 200) throw new HttpError(400, 'Indique a palavra-passe.');
+  const ok = await auth.verifyPassword(db, password);
+  if (!ok) {
+    console.warn(`[login] Palavra-passe errada a partir de ${req.ip}`);
+    throw new HttpError(401, 'Palavra-passe incorreta.');
+  }
+  // 2FA ativa e dispositivo não lembrado: falta o código da app autenticadora
+  if ((await twofactor.isEnabled(db)) && !(await twofactor.isTrusted(db, req.cookies[session.TRUST_COOKIE]))) {
+    const p = twofactor.makePendingToken();
+    res.cookie(session.PENDING_2FA_COOKIE, p.value, session.cookieOptions(p.expires));
+    return res.json({ authenticated: false, twoFactorRequired: true });
+  }
+  res.json(await startSession(req, res));
+});
+
+/** Cria a sessão do barbeiro (depois da palavra-passe e, se ativa, da 2FA). */
+async function startSession(req, res) {
+  const db = req.app.locals.db;
+  await session.destroySession(db, req.cookies[session.COOKIE]);
+  const s = await session.createSession(db);
+  res.cookie(session.COOKIE, s.token, session.cookieOptions(s.expires));
+  console.log(`[login] Barbeiro autenticado a partir de ${req.ip}`);
+  return { authenticated: true, csrfToken: s.csrf };
+}
+
+function clearCookie(res, name) {
+  const { expires, ...opts } = session.cookieOptions(); // mesmos atributos, senão o browser não apaga cookies __Host-
+  res.clearCookie(name, opts);
+}
+
+// Segundo passo do login: código de 6 dígitos ou código de recuperação
+router.post('/login/2fa', async (req, res) => {
+  const db = req.app.locals.db;
+  if (!twofactor.checkPendingToken(req.cookies[session.PENDING_2FA_COOKIE])) {
+    throw new HttpError(401, 'O tempo para introduzir o código acabou. Entre de novo com a palavra-passe.', { code: '2FA_EXPIRED' });
+  }
+  const kind = await twofactor.verifyCode(db, req.body && req.body.code);
+  if (!kind) {
+    console.warn(`[login] Código 2FA errado a partir de ${req.ip}`);
+    throw new HttpError(401, 'Código incorreto.');
+  }
+  clearCookie(res, session.PENDING_2FA_COOKIE);
+  if ((req.body || {}).remember === true) {
+    const t = await twofactor.makeTrustToken(db);
+    res.cookie(session.TRUST_COOKIE, t.value, session.cookieOptions(t.expires));
+  }
+  const s = await startSession(req, res);
+  res.json({ ...s, usedRecovery: kind === 'recovery', recoveryLeft: (await twofactor.status(db)).recoveryLeft });
+});
+
+router.post('/logout', async (req, res) => {
+  await session.destroySession(req.app.locals.db, req.cookies[session.COOKIE]);
+  clearCookie(res, session.COOKIE);
+  res.json({ authenticated: false });
+});
+
+router.get('/me', async (req, res) => {
+  const s = await session.getSession(req.app.locals.db, req.cookies[session.COOKIE]);
+  res.set('Cache-Control', 'no-store');
+  res.json(s ? { authenticated: true, csrfToken: s.csrf } : { authenticated: false });
+});
+
+/* ---------- Middleware: sessão + token CSRF ---------- */
+
+router.use(async (req, res, next) => {
+  const s = await session.getSession(req.app.locals.db, req.cookies[session.COOKIE]);
+  if (!s) throw new HttpError(401, 'A sua sessão expirou. Entre novamente.', { code: 'AUTH' });
+  if (!['GET', 'HEAD'].includes(req.method) && !session.safeEqual(req.get('x-csrf-token'), s.csrf)) {
+    throw new HttpError(403, 'Pedido recusado (token de segurança inválido). Recarregue a página.');
+  }
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+function idParam(req) {
+  const id = toInt(req.params.id);
+  if (!id || id < 1) throw new HttpError(400, 'Identificador inválido.');
+  return id;
+}
+
+/* ---------- Agenda / marcações ---------- */
+
+router.get('/bookings', async (req, res) => {
+  const { from, to } = req.query;
+  if (!time.isValidDate(from) || !time.isValidDate(to) || to < from || time.diffDays(from, to) > 62) {
+    throw new HttpError(400, 'Intervalo de datas inválido.');
+  }
+  res.json({ bookings: await bookings.listBookings(req.app.locals.db, from, to) });
+});
+
+router.post('/bookings', async (req, res) => {
+  const db = req.app.locals.db;
+  const input = bookings.validateManualInput(req.body);
+  const row = await bookings.createBooking(db, input, { source: 'manual', now: clock.now(), ip: req.ip });
+  console.log(`[marcação] #${row.id} manual: ${row.service_name} em ${row.start_at}${row.forced_overlap ? ' (forçada)' : ''}`);
+  res.status(201).json({ booking: bookings.present(row, { admin: true }) });
+});
+
+router.delete('/bookings/:id', async (req, res) => {
+  const id = idParam(req);
+  if (!(await bookings.cancelBooking(req.app.locals.db, id, clock.now()))) throw new HttpError(404, 'Marcação não encontrada ou já cancelada.');
+  console.log(`[marcação] #${id} cancelada pelo barbeiro`);
+  res.json({ ok: true });
+});
+
+/* ---------- Pedidos de avaliação por WhatsApp ---------- */
+
+router.get('/review-requests', async (req, res) => {
+  res.json({
+    configured: Boolean(config.googleReviewUrl),
+    pending: await bookings.listPendingReviewRequests(req.app.locals.db, clock.now()),
+  });
+});
+router.post('/bookings/:id/review-request', async (req, res) => {
+  const kind = (req.body || {}).kind;
+  res.json({ booking: await bookings.setReviewRequest(req.app.locals.db, idParam(req), kind === 'dismissed' ? 'dismissed' : 'whatsapp', clock.now()) });
+});
+router.delete('/bookings/:id/review-request', async (req, res) => {
+  res.json({ booking: await bookings.setReviewRequest(req.app.locals.db, idParam(req), null, clock.now()) });
+});
+
+/* ---------- Serviços ---------- */
+
+router.get('/services', async (req, res) => {
+  res.json({ services: await admin.listServices(req.app.locals.db, { includeInactive: true }) });
+});
+router.post('/services', async (req, res) => {
+  res.status(201).json({ service: await admin.createService(req.app.locals.db, req.body) });
+});
+router.put('/services/:id', async (req, res) => {
+  res.json({ service: await admin.updateService(req.app.locals.db, idParam(req), req.body) });
+});
+
+/* ---------- Horário semanal ---------- */
+
+router.get('/working-hours', async (req, res) => {
+  res.json({ days: await admin.listWorkingHours(req.app.locals.db) });
+});
+router.put('/working-hours', async (req, res) => {
+  res.json({ days: await admin.updateWorkingHours(req.app.locals.db, req.body && req.body.days) });
+});
+
+/* ---------- Bloqueios ---------- */
+
+router.get('/blocks', async (req, res) => {
+  const fromIso = time.startOfLocalDay(time.todayLocal(clock.now())).toISOString();
+  res.json({ blocks: await admin.listBlocks(req.app.locals.db, { fromIso }) });
+});
+router.post('/blocks', async (req, res) => {
+  res.status(201).json(await admin.createBlock(req.app.locals.db, req.body));
+});
+router.delete('/blocks/:id', async (req, res) => {
+  if (!(await admin.deleteBlock(req.app.locals.db, idParam(req)))) throw new HttpError(404, 'Bloqueio não encontrado.');
+  res.json({ ok: true });
+});
+
+/* ---------- Conta: palavra-passe e sessões ---------- */
+
+router.put('/password', async (req, res) => {
+  const body = req.body || {};
+  await auth.changePassword(req.app.locals.db, { current: body.current, next: body.next }, { keepToken: req.cookies[session.COOKIE] });
+  console.log(`[segurança] Palavra-passe do barbeiro alterada a partir de ${req.ip}; outras sessões terminadas.`);
+  res.json({ ok: true });
+});
+
+router.post('/sessions/logout-others', async (req, res) => {
+  const n = await session.destroyAllSessions(req.app.locals.db, { except: req.cookies[session.COOKIE] });
+  await twofactor.bumpTrustEpoch(req.app.locals.db); // dispositivos lembrados voltam a pedir o código
+  console.log(`[segurança] ${n} outra(s) sessão(ões) terminada(s) pelo barbeiro`);
+  res.json({ ok: true, ended: n });
+});
+
+/* ---------- Verificação em dois passos ---------- */
+
+router.get('/2fa', async (req, res) => {
+  res.json(await twofactor.status(req.app.locals.db));
+});
+router.post('/2fa/setup', async (req, res) => {
+  res.json(await twofactor.startSetup(req.app.locals.db));
+});
+router.post('/2fa/enable', async (req, res) => {
+  const codes = await twofactor.confirmSetup(req.app.locals.db, req.body && req.body.code);
+  console.log(`[segurança] Verificação em dois passos ATIVADA a partir de ${req.ip}`);
+  res.json({ ok: true, recoveryCodes: codes });
+});
+router.post('/2fa/disable', async (req, res) => {
+  const db = req.app.locals.db;
+  const body = req.body || {};
+  if (!(await auth.verifyPassword(db, body.password))) throw new HttpError(400, 'Palavra-passe incorreta.', { fields: { password: 'Incorreta.' } });
+  if (!(await twofactor.verifyCode(db, body.code))) throw new HttpError(400, 'Código incorreto.', { fields: { code: 'Incorreto.' } });
+  await twofactor.disable(db);
+  console.log(`[segurança] Verificação em dois passos DESATIVADA a partir de ${req.ip}`);
+  res.json({ ok: true });
+});
+router.post('/2fa/recovery', async (req, res) => {
+  res.json({ recoveryCodes: await twofactor.regenerateRecovery(req.app.locals.db, req.body && req.body.code) });
+});
+
+/* ---------- Notificações da app (Web Push) ---------- */
+
+router.get('/push', async (req, res) => {
+  res.json({
+    enabled: push.isConfigured(),
+    publicKey: config.vapidPublicKey || null,
+    devices: await push.countSubscriptions(req.app.locals.db),
+  });
+});
+router.post('/push/subscribe', async (req, res) => {
+  if (!push.isConfigured()) throw new HttpError(503, 'As notificações da app ainda não estão configuradas no servidor (faltam as chaves VAPID).');
+  const devices = await push.saveSubscription(req.app.locals.db, req.body);
+  console.log(`[Push] Dispositivo registado (${devices} no total)`);
+  res.status(201).json({ ok: true, devices });
+});
+router.post('/push/unsubscribe', async (req, res) => {
+  await push.removeSubscription(req.app.locals.db, req.body && req.body.endpoint);
+  res.json({ ok: true, devices: await push.countSubscriptions(req.app.locals.db) });
+});
+router.post('/push/test', async (req, res) => {
+  const r = await push.sendToAll(req.app.locals.db, {
+    title: config.shopName, body: 'As notificações estão a funcionar. Vai receber um aviso a cada marcação online.',
+    url: config.adminPath, tag: 'teste',
+  }, { kind: 'test' });
+  if (r.status === 'none') throw new HttpError(400, 'Nenhum dispositivo registado. Ative primeiro as notificações.');
+  res.json(r);
+});
+
+/* ---------- Definições e registo de notificações ---------- */
+
+router.get('/settings', async (req, res) => {
+  res.json({ settings: await availability.getSettings(req.app.locals.db) });
+});
+router.put('/settings', async (req, res) => {
+  res.json({ settings: await admin.updateSettings(req.app.locals.db, req.body) });
+});
+
+// Registo de notificações, por páginas (?page=1, 10 por página, mais recentes primeiro)
+const NOTIF_PAGE_SIZE = 10;
+router.get('/notifications', async (req, res) => {
+  const db = req.app.locals.db;
+  const total = (await db.get('SELECT COUNT(*) AS n FROM notification_log')).n;
+  const pages = Math.max(1, Math.ceil(total / NOTIF_PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, toInt(req.query.page) || 1));
+  const rows = await db.all('SELECT * FROM notification_log ORDER BY id DESC LIMIT ? OFFSET ?', NOTIF_PAGE_SIZE, (page - 1) * NOTIF_PAGE_SIZE);
+  res.json({
+    page, pages, total,
+    notifications: rows.map((r) => ({ ...r, createdLabel: `${time.formatDate(time.toLocalParts(r.created_at).date)} ${time.toLocalParts(r.created_at).time}` })),
+  });
+});
+
+module.exports = router;

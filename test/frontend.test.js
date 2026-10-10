@@ -1,0 +1,51 @@
+'use strict';
+// Verificações estáticas do frontend (sem browser): apanham erros que impediriam a página de
+// arrancar, como usar $() (um elemento) onde é preciso $$() (lista) ou referir ids inexistentes.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+
+test('app.js: $() devolve um só elemento, nunca é usado como lista', async () => {
+  const bad = js.split('\n')
+    .map((line, i) => [i + 1, line])
+    .filter(([, line]) => /(^|[^$])\$\([^)]*\)\.(forEach|map|filter|some|find)\(/.test(line));
+  assert.deepEqual(bad, [], `Use $$() nestas linhas: ${bad.map(([n]) => n).join(', ')}`);
+});
+
+test('app.js: todos os ids usados com $("#…") existem no index.html', async () => {
+  const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
+  const used = new Set([...js.matchAll(/\$\$?\(\s*['"`]#([A-Za-z0-9_-]+)(?![\w$-])/g)].map((m) => m[1]));
+  const missing = [...used].filter((id) => !ids.has(id));
+  assert.deepEqual(missing, [], `ids em falta no HTML: ${missing.join(', ')}`);
+});
+
+test('formulários da gestão têm handler de submit (senão recarregam a página sem gravar)', async () => {
+  const forms = [...html.matchAll(/<form id="([^"]+)"/g)].map((m) => m[1]);
+  for (const id of forms) {
+    assert.match(js, new RegExp(`\\$\\('#${id}'\\)\\.addEventListener\\('submit'`), `#${id} sem addEventListener('submit')`);
+  }
+});
+
+test('app.js e sw.js têm sintaxe válida', async () => {
+  for (const f of ['app.js', 'sw.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+    assert.doesNotThrow(() => new Function(src), f);
+  }
+});
+
+test('confirmações usam a janela da app, não window.confirm (bloqueado em algumas apps/browsers)', async () => {
+  assert.doesNotMatch(js, /window\.confirm\(/);
+  assert.match(html, /id="confirm-dialog"/);
+});
+
+test('index.html: etiquetas de bloco equilibradas (cada <div>/<section>/<form> tem o seu fecho)', async () => {
+  for (const tag of ['div', 'section', 'form', 'dialog', 'ul', 'ol', 'nav', 'main', 'header', 'footer']) {
+    const open = (html.match(new RegExp(`<${tag}[\\s>]`, 'g')) || []).length;
+    const close = (html.match(new RegExp(`</${tag}>`, 'g')) || []).length;
+    assert.equal(open, close, `<${tag}>: ${open} aberturas e ${close} fechos`);
+  }
+});

@@ -1,0 +1,12 @@
+# Configuração do Netlify (ver README, secção "Publicar no Netlify")
+[build]
+  command = "npm run build:netlify"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Pedidos de avaliação por email e limpezas, a cada 15 minutos
+[functions."tarefas"]
+  schedule = "*/15 * * * *"

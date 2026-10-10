@@ -1,0 +1,1374 @@
+'use strict';
+/* Frontend sem framework. Todo o conteúdo vindo do servidor é inserido com textContent
+   (nunca innerHTML), por isso fica sempre escapado. */
+
+(() => {
+  // Sem zoom de nenhuma forma: o Safari do iPhone ignora user-scalable=no no viewport,
+  // por isso também se bloqueiam os gestos de pinça (dois dedos) aqui.
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  /** Cria elementos: el('button', { class: 'x', onclick }, 'texto', filho) */
+  function el(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') node.className = v;
+      else if (k === 'dataset') Object.assign(node.dataset, v);
+      else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+      else if (v === true) node.setAttribute(k, '');
+      else node.setAttribute(k, String(v));
+    }
+    for (const c of children.flat()) {
+      if (c === null || c === undefined || c === false) continue;
+      node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return node;
+  }
+
+  /* ---------- Datas (strings "aaaa-mm-dd", sem depender do fuso do browser) ---------- */
+  const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const WEEKDAYS_LONG = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const pad = (n) => String(n).padStart(2, '0');
+  const parts = (d) => d.split('-').map(Number);
+  const toStr = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+  const weekday = (d) => { const [y, m, dd] = parts(d); return new Date(Date.UTC(y, m - 1, dd)).getUTCDay(); };
+  const addDays = (d, n) => { const [y, m, dd] = parts(d); const t = new Date(Date.UTC(y, m - 1, dd + n)); return toStr(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
+  const fmtDate = (d) => { const [y, m, dd] = parts(d); return `${pad(dd)}/${pad(m)}/${y}`; };
+  const fmtLong = (d) => { const [, m, dd] = parts(d); return `${WEEKDAYS_LONG[weekday(d)]}, ${dd} de ${MONTHS[m - 1]}`; };
+  const fmtPrice = (c) => (c / 100).toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' });
+  const daysInMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const mondayOf = (d) => addDays(d, -((weekday(d) + 6) % 7));
+
+  /* ---------- API ---------- */
+  let csrfToken = null;
+  async function api(path, { method = 'GET', body } = {}) {
+    const headers = { Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (csrfToken && method !== 'GET') headers['X-CSRF-Token'] = csrfToken;
+    let res;
+    try {
+      res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+    } catch {
+      throw Object.assign(new Error('Sem ligação ao servidor. Verifique a internet e tente de novo.'), { status: 0 });
+    }
+    let data = {};
+    try { data = await res.json(); } catch { /* sem corpo */ }
+    if (!res.ok) {
+      const err = Object.assign(new Error(data.error || 'Ocorreu um erro. Tente de novo.'), { status: res.status, data });
+      if (res.status === 401 && data.code === 'AUTH') onSessionExpired();
+      throw err;
+    }
+    return data;
+  }
+
+  let toastTimer;
+  function toast(msg, isError = false) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.toggle('error', isError);
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 3800);
+  }
+
+  /* ================================================================
+     ÁREA DO CLIENTE
+     ================================================================ */
+  const state = { config: null, services: [], client: null, service: null, date: null, time: null, month: null, step: 1, slotMessage: null };
+  const STEPS = 6;
+
+  /** Mostra um passo. push=true acrescenta-o ao histórico, para o "voltar" do telemóvel funcionar. */
+  function goStep(n, { focus = true, push = true } = {}) {
+    state.step = n;
+    for (let i = 1; i <= STEPS; i++) $(`#step-${i}`).hidden = i !== n;
+    renderSummary(n);
+    updateBackButton();
+    if (push) history.pushState({ step: n }, '');
+    if (focus) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const title = $(`#step-${n} [tabindex="-1"]`);
+      if (title) title.focus({ preventScroll: true });
+    }
+  }
+
+  function updateBackButton() {
+    if (!$('#view-admin').hidden) { // Gestão: seta só dentro das Definições
+      $('#back-btn').hidden = !SETTINGS_PANELS.includes(currentPanel);
+      return;
+    }
+    $('#back-btn').hidden = $('#view-book').hidden || state.step <= 1 || state.step >= STEPS;
+  }
+
+  /** Mostra o passo pedido pelo histórico, recuando se faltar informação para ele. */
+  function showStepFromHistory(n) {
+    if (state.step === STEPS) { startNewBooking({ push: false }); return; }
+    if (n >= 2 && !state.client) n = 1;
+    if (n >= 3 && !state.service) n = 2;
+    if (n >= 4 && !state.date) n = 3;
+    if (n >= 5 && !state.time) n = 4;
+    if (n >= STEPS) n = 5;
+    goStep(n, { push: false });
+    if (n === 3) renderCalendar();
+    if (n === 4) loadSlots();
+    if (n === 5) renderReview();
+  }
+
+  function goBack() {
+    if (state.step > 1 && state.step < STEPS) history.back();
+  }
+
+  function renderSummary(step) {
+    const bar = $('#summary-bar');
+    bar.replaceChildren();
+    bar.hidden = !(state.service && (step === 3 || step === 4));
+    if (bar.hidden) return;
+    bar.append(el('span', { class: 'chip' }, `${state.service.name} · ${state.service.durationMin} min · ${state.service.priceLabel}`));
+    if (state.date && step === 4) bar.append(el('span', { class: 'chip' }, fmtLong(state.date)));
+  }
+
+  /* ---------- Passo 1: dados do cliente ---------- */
+  function setFieldError(form, name, msg) {
+    const input = form.elements[name];
+    const err = $(`#e-${name}`);
+    if (err) err.textContent = msg || '';
+    if (input) {
+      if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    }
+  }
+
+  function clientValidate(form) {
+    const errors = {};
+    const name = form.elements.name.value.trim();
+    const email = form.elements.email.value.trim();
+    const phone = form.elements.phone.value.replace(/[\s\-.()]/g, '').replace(/^(\+351|00351)/, '');
+    if (name.length < 2) errors.name = 'Indique o seu nome (pelo menos 2 caracteres).';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) errors.email = 'Indique um email válido.';
+    if (!/^9\d{8}$/.test(phone)) errors.phone = 'Indique um telemóvel português válido (9 dígitos, começa por 9).';
+    if (!form.elements.consent.checked) errors.consent = 'É necessário aceitar para continuar.';
+    return errors;
+  }
+
+  function submitClient(ev) {
+    ev.preventDefault();
+    const form = ev.currentTarget;
+    ['name', 'email', 'phone', 'consent'].forEach((f) => setFieldError(form, f, ''));
+    const errors = clientValidate(form);
+    if (Object.keys(errors).length) {
+      for (const [f, m] of Object.entries(errors)) setFieldError(form, f, m);
+      form.elements[Object.keys(errors)[0]].focus();
+      return;
+    }
+    const f = form.elements;
+    state.client = {
+      name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
+      consent: f.consent.checked, website: f.website.value,
+    };
+    $('#s2-title').textContent = `Olá, ${state.client.name.split(' ')[0]}! Que serviço deseja?`;
+    goStep(2);
+  }
+
+  /* ---------- Passo 2: serviço ---------- */
+  async function loadServices() {
+    const box = $('#services');
+    try {
+      const { services } = await api('/api/services');
+      state.services = services;
+      box.replaceChildren();
+      if (!services.length) {
+        box.append(el('div', { class: 'empty' }, el('strong', {}, 'Sem serviços disponíveis'), 'Volte a tentar mais tarde.'));
+      }
+      for (const s of services) {
+        box.append(el('button', {
+          type: 'button', class: 'service', 'aria-pressed': 'false',
+          'aria-label': `${s.name}, ${s.durationMin} minutos, ${s.priceLabel}`,
+          onclick: () => chooseService(s),
+        },
+        el('span', { class: 'service-name' }, s.name),
+        el('span', { class: 'service-meta' }, `${s.durationMin} min`),
+        el('span', { class: 'service-price' }, s.priceLabel)));
+      }
+    } catch (e) {
+      box.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, 'Não foi possível carregar os serviços'), e.message,
+        el('p', {}, el('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: loadServices }, 'Tentar de novo'))));
+    } finally {
+      box.removeAttribute('aria-busy');
+    }
+  }
+
+  function chooseService(s) {
+    state.service = s;
+    state.date = null;
+    state.time = null;
+    $$('#services .service').forEach((b, i) => b.setAttribute('aria-pressed', String(state.services[i] === s)));
+    const [y, m] = parts(state.config.today);
+    state.month = { y, m };
+    goStep(3);
+    renderCalendar();
+  }
+
+  /* ---------- Passo 3: dia ---------- */
+  async function renderCalendar() {
+    const { y, m } = state.month;
+    const grid = $('#cal-grid');
+    $('#cal-month').textContent = `${MONTHS[m - 1]} ${y}`;
+    const today = state.config.today;
+    const maxDate = state.config.maxDate;
+    const first = toStr(y, m, 1);
+    const last = toStr(y, m, daysInMonth(y, m));
+    const [ty, tm] = parts(today);
+    const [my, mm] = parts(maxDate);
+    $('#cal-prev').disabled = y < ty || (y === ty && m <= tm);
+    $('#cal-next').disabled = y > my || (y === my && m >= mm);
+
+    grid.setAttribute('aria-busy', 'true');
+    grid.replaceChildren(el('p', { class: 'muted loading' }, 'A verificar disponibilidade…'));
+    const from = first < today ? today : first;
+    const to = last > maxDate ? maxDate : last;
+    let avail = {};
+    if (from <= to) {
+      try {
+        const { days } = await api(`/api/availability/days?serviceId=${state.service.id}&from=${from}&to=${to}`);
+        avail = Object.fromEntries(days.map((d) => [d.date, d]));
+      } catch (e) {
+        grid.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, 'Erro ao carregar o calendário'), e.message));
+        grid.removeAttribute('aria-busy');
+        return;
+      }
+    }
+    // Se o utilizador mudou de mês entretanto, ignorar esta resposta
+    if (state.month.y !== y || state.month.m !== m) return;
+
+    grid.replaceChildren();
+    const offset = (weekday(first) + 6) % 7; // segunda primeiro
+    for (let i = 0; i < offset; i++) grid.append(el('span', { class: 'cal-blank', 'aria-hidden': 'true' }));
+    let anyFree = false;
+    for (let d = 1; d <= daysInMonth(y, m); d++) {
+      const ds = toStr(y, m, d);
+      const info = avail[ds];
+      const free = !!(info && info.available);
+      anyFree = anyFree || free;
+      let why = 'sem horas livres';
+      if (ds < today) why = 'dia passado';
+      else if (ds > maxDate) why = 'ainda não disponível';
+      else if (info && info.closed) why = 'fechado';
+      grid.append(el('button', {
+        type: 'button', class: `cal-day${ds === today ? ' today' : ''}`, disabled: !free,
+        'aria-pressed': String(ds === state.date),
+        'aria-label': `${fmtLong(ds)}${free ? ', com horas livres' : `, ${why}`}`,
+        onclick: () => chooseDate(ds),
+      }, d));
+    }
+    grid.removeAttribute('aria-busy');
+    if (!anyFree) {
+      grid.append(el('p', { class: 'empty' }, el('strong', {}, 'Sem vagas neste mês'), $('#cal-next').disabled ? 'Tente mais tarde ou contacte a barbearia.' : 'Experimente o mês seguinte.'));
+    }
+  }
+
+  function shiftMonth(delta) {
+    let { y, m } = state.month;
+    m += delta;
+    if (m < 1) { m = 12; y--; }
+    if (m > 12) { m = 1; y++; }
+    state.month = { y, m };
+    renderCalendar();
+  }
+
+  function chooseDate(ds) {
+    state.date = ds;
+    state.time = null;
+    goStep(4);
+    loadSlots();
+  }
+
+  /* ---------- Passo 4: hora ---------- */
+  async function loadSlots() {
+    const box = $('#slots');
+    const message = state.slotMessage;
+    state.slotMessage = null;
+    $('#slots-date').textContent = `${fmtLong(state.date)} · ${state.service.name} (${state.service.durationMin} min)`;
+    box.setAttribute('aria-busy', 'true');
+    box.replaceChildren(el('p', { class: 'muted loading' }, 'A procurar horas livres…'));
+    try {
+      const { slots } = await api(`/api/availability/slots?serviceId=${state.service.id}&date=${state.date}`);
+      box.replaceChildren();
+      if (message) box.append(el('p', { class: 'form-error slot-group-label', role: 'alert' }, message));
+      if (!slots.length) {
+        box.append(el('div', { class: 'empty' }, el('strong', {}, 'Sem horas livres neste dia'), 'Escolha outro dia, por favor.'));
+        return;
+      }
+      const groups = [['Manhã', slots.filter((t) => t < '13:00')], ['Tarde', slots.filter((t) => t >= '13:00')]];
+      for (const [label, list] of groups) {
+        if (!list.length) continue;
+        box.append(el('p', { class: 'slot-group-label' }, label));
+        for (const t of list) {
+          box.append(el('button', { type: 'button', class: 'slot', 'aria-pressed': 'false', onclick: () => chooseTime(t) }, t));
+        }
+      }
+    } catch (e) {
+      box.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, 'Não foi possível carregar as horas'), e.message,
+        el('p', {}, el('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: () => loadSlots() }, 'Tentar de novo'))));
+    } finally {
+      box.removeAttribute('aria-busy');
+    }
+  }
+
+  function chooseTime(t) {
+    state.time = t;
+    goStep(5);
+    renderReview();
+  }
+
+  /* ---------- Passo 5: confirmar ---------- */
+  function renderReview() {
+    $('#booking-error').textContent = '';
+    const c = state.client;
+    const s = state.service;
+    $('#review-details').replaceChildren(
+      el('dt', {}, 'Serviço'), el('dd', {}, `${s.name} (${s.durationMin} min)`),
+      el('dt', {}, 'Dia'), el('dd', {}, fmtLong(state.date)),
+      el('dt', {}, 'Hora'), el('dd', {}, state.time),
+      el('dt', {}, 'Preço'), el('dd', {}, s.priceLabel),
+      el('dt', {}, 'Nome'), el('dd', {}, c.name),
+      el('dt', {}, 'Telemóvel'), el('dd', {}, c.phone),
+      el('dt', {}, 'Email'), el('dd', {}, c.email),
+    );
+  }
+
+  async function submitBooking() {
+    const btn = $('#booking-submit');
+    $('#booking-error').textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'A confirmar…';
+    try {
+      const { booking, calendar } = await api('/api/bookings', {
+        method: 'POST',
+        body: { serviceId: state.service.id, date: state.date, time: state.time, ...state.client },
+      });
+      showConfirmation(booking, calendar);
+    } catch (e) {
+      if (e.status === 409) {
+        // A hora foi ocupada entretanto: volta às horas, já atualizadas
+        state.time = null;
+        state.slotMessage = e.message;
+        history.back();
+      } else if (e.data && e.data.fields) {
+        const form = $('#client-form');
+        const fields = Object.entries(e.data.fields).filter(([f]) => ['name', 'email', 'phone', 'consent'].includes(f));
+        if (fields.length) {
+          for (const [f, m] of fields) setFieldError(form, f, m);
+          goStep(1);
+        } else {
+          $('#booking-error').textContent = e.message;
+        }
+      } else {
+        $('#booking-error').textContent = e.message;
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Confirmar marcação';
+    }
+  }
+
+  /* ---------- Passo 6: feito ---------- */
+  function showConfirmation(b, calendar) {
+    // Botões "Guardar no calendário" (Google e iPhone/Outlook); no Android o Google aparece primeiro
+    $('#cal-add').hidden = !calendar;
+    if (calendar) {
+      $('#cal-google').href = calendar.google;
+      $('#cal-ics').href = calendar.ics;
+      if (/android/i.test(navigator.userAgent)) $('#cal-add-btns').prepend($('#cal-google'));
+    }
+    $('#confirm-details').replaceChildren(
+      el('dt', {}, 'Serviço'), el('dd', {}, b.serviceName),
+      el('dt', {}, 'Dia'), el('dd', {}, `${b.weekday}, ${b.dateLabel}`),
+      el('dt', {}, 'Hora'), el('dd', {}, `${b.time} – ${b.endTime}`),
+      el('dt', {}, 'Preço'), el('dd', {}, b.priceLabel),
+    );
+    goStep(STEPS);
+  }
+
+  /** Nova marcação: mantém os dados do cliente e recomeça na escolha do serviço. */
+  function startNewBooking({ push = true } = {}) {
+    state.service = null; state.date = null; state.time = null;
+    $$('#services .service').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    goStep(state.client ? 2 : 1, { push });
+  }
+
+  /* ================================================================
+     ÁREA DO BARBEIRO
+     ================================================================ */
+  const adm = { authed: false, range: 'upcoming', anchor: null, services: [], knownIds: null, newIds: new Set() };
+
+  function setView(view) {
+    $('#view-book').hidden = view !== 'book';
+    $('#view-admin').hidden = view !== 'admin';
+    $$('#main-tabs .tab[data-view]').forEach((t) => {
+      if (t.dataset.view === view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+    });
+    if (view === 'admin') { showPanel(currentPanel || 'agenda'); }
+    else if (state.service && !$('#step-3').hidden) renderCalendar();
+    updateBackButton();
+    $('#main').focus({ preventScroll: true });
+  }
+
+  // A área do barbeiro só existe no endereço próprio (ex.: /barbeiro); não há botão na página pública.
+  const IS_BARBER_PAGE = !!document.querySelector('meta[name="barber-page"]');
+
+  function setAuthed(on, token) {
+    adm.authed = on;
+    csrfToken = on ? token : null;
+    $('#main-tabs').hidden = !on;
+    if (!on) { adm.knownIds = null; adm.newIds.clear(); currentPanel = 'agenda'; } // ao voltar a entrar, abre na Agenda
+    if (!on && IS_BARBER_PAGE) {
+      // Página do barbeiro sem sessão: só o pedido de palavra-passe
+      $('#view-book').hidden = true;
+      $('#view-admin').hidden = true;
+      updateBackButton();
+      openLogin();
+      return;
+    }
+    setView(on ? 'admin' : 'book');
+  }
+
+  function onSessionExpired() {
+    if (!adm.authed) return;
+    setAuthed(false);
+    toast('A sua sessão expirou. Entre novamente.', true);
+  }
+
+  async function checkSession() {
+    try {
+      const me = await api('/api/admin/me');
+      setAuthed(me.authenticated, me.csrfToken);
+    } catch { setAuthed(false); }
+  }
+
+  function openLogin() {
+    if ($('#login-dialog').open) return;
+    $('#login-error').textContent = '';
+    $('#login-form').reset();
+    $('#login-form').hidden = false;
+    $('#otp-form').hidden = true;
+    $('#login-dialog').showModal();
+    $('#l-password').focus();
+  }
+
+  async function submitLogin(ev) {
+    ev.preventDefault();
+    const pw = $('#l-password').value;
+    if (!pw) { $('#login-error').textContent = 'Indique a palavra-passe.'; return; }
+    try {
+      const r = await api('/api/admin/login', { method: 'POST', body: { password: pw } });
+      if (r.twoFactorRequired) { showOtpStep(true); return; }
+      setAuthed(true, r.csrfToken);
+      $('#login-dialog').close();
+      toast('Bem-vindo de volta!');
+    } catch (e) {
+      $('#login-error').textContent = e.message;
+      $('#l-password').select();
+    }
+  }
+
+  async function logout() {
+    try { await api('/api/admin/logout', { method: 'POST' }); } catch { /* ignora */ }
+    setAuthed(false);
+    toast('Sessão terminada.');
+  }
+
+  let currentPanel = 'agenda';
+  // Secções que vivem dentro das Definições (roda dentada no topo)
+  const SETTINGS_PANELS = ['settings', 'services', 'hours', 'notifications', 'account'];
+  const PANEL_TITLES = { settings: 'Definições', services: 'Serviços', hours: 'Horário e regras', notifications: 'Notificações', account: 'Conta e segurança' };
+
+  function showPanel(name) {
+    currentPanel = name;
+    const inSettings = SETTINGS_PANELS.includes(name);
+    $('.subtabs').hidden = inSettings;
+    $('#admin-title').textContent = PANEL_TITLES[name] || 'Gestão';
+    $('#settings-btn').setAttribute('aria-pressed', String(inSettings));
+    updateBackButton();
+    $$('.subtab').forEach((t) => {
+      t.setAttribute('aria-selected', String(t.dataset.panel === name));
+      t.tabIndex = t.dataset.panel === name ? 0 : -1;
+      if (t.dataset.panel === name) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    $$('#view-admin .panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
+    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, settings: () => {} })[name]();
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- Notificações da app (Web Push) ---------- */
+  let swRegistration = Promise.resolve(null);
+  let pushInfo = null;
+
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const deviceLabel = () => (isIOS() ? 'iPhone/iPad' : /android/i.test(navigator.userAgent) ? 'Android' : 'Computador');
+  const devicesLabel = (n) => (n === 1 ? '1 dispositivo registado.' : `${n} dispositivos registados.`);
+
+  function b64ToUint8(b64) {
+    const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+
+  function showPushCard(text, { enable = false, test = false, disable = false, on = false, prompt = false } = {}) {
+    // Agenda: só o pedido para ativar (ou instruções para instalar no iPhone)
+    $('#push-prompt').hidden = !(enable || prompt);
+    $('#push-prompt-text').textContent = text;
+    $('#push-prompt-enable').hidden = !enable;
+    // Definições → Notificações: gestão completa
+    $('#push-card').hidden = false;
+    $('#push-status').textContent = text;
+    $('#push-enable').hidden = !enable;
+    $('#push-test').hidden = !test;
+    $('#push-disable').hidden = !disable;
+    $('#push-card').classList.toggle('on', on);
+  }
+
+  async function refreshPushCard() {
+    try { pushInfo = await api('/api/admin/push'); } catch { $('#push-card').hidden = true; $('#push-prompt').hidden = true; return; }
+    if (!pushInfo.enabled) { showPushCard('Ainda não configuradas no servidor (faltam as chaves VAPID no .env).'); return; }
+    if (!pushSupported()) {
+      if (isIOS() && !isStandalone()) {
+        showPushCard('No iPhone: no Safari, toque em Partilhar → "Adicionar ao ecrã principal", abra a app pelo ícone e entre aqui de novo.', { prompt: true });
+      } else {
+        showPushCard('Este browser não suporta notificações. No Android use o Chrome; no iPhone instale a app no ecrã principal.');
+      }
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      showPushCard('As notificações estão bloqueadas para este site. Desbloqueie-as nas definições do telemóvel ou do browser.');
+      return;
+    }
+    const reg = await swRegistration;
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) {
+      // Garante que o servidor conhece esta subscrição (por exemplo, depois de um restauro da BD)
+      try {
+        const r = await api('/api/admin/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), label: deviceLabel() } });
+        pushInfo.devices = r.devices;
+      } catch { /* mostra o estado na mesma */ }
+      showPushCard(`Ativas neste telemóvel. ${devicesLabel(pushInfo.devices)}`, { test: true, disable: true, on: true });
+      return;
+    }
+    const hint = isIOS() && !isStandalone() ? ' No iPhone, instale primeiro a app no ecrã principal.' : '';
+    showPushCard(`Receba um aviso no telemóvel a cada marcação online.${hint}`, { enable: true });
+  }
+
+  async function enablePush() {
+    // O pedido de permissão tem de ser a primeira coisa no clique (exigência do iPhone).
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      toast('Sem autorização, não é possível enviar notificações.', true);
+      refreshPushCard();
+      return;
+    }
+    try {
+      const reg = await swRegistration;
+      if (!reg) throw new Error('Não foi possível preparar a app para notificações. Recarregue a página.');
+      const sub = (await reg.pushManager.getSubscription())
+        || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(pushInfo.publicKey) });
+      await api('/api/admin/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), label: deviceLabel() } });
+      toast('Notificações ativadas neste telemóvel!');
+    } catch (e) {
+      toast(e.message || 'Não foi possível ativar as notificações.', true);
+    }
+    refreshPushCard();
+  }
+
+  async function disablePush() {
+    try {
+      const reg = await swRegistration;
+      const sub = reg && await reg.pushManager.getSubscription();
+      if (sub) {
+        await api('/api/admin/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+        await sub.unsubscribe();
+      }
+      toast('Notificações desativadas neste telemóvel.');
+    } catch (e) { toast(e.message, true); }
+    refreshPushCard();
+  }
+
+  async function testPush() {
+    try {
+      const r = await api('/api/admin/push/test', { method: 'POST' });
+      toast(r.sent ? 'Notificação de teste enviada. Deve chegar dentro de segundos.' : 'O envio falhou. Veja o registo de notificações.', !r.sent);
+    } catch (e) { toast(e.message, true); }
+  }
+
+  /** Notificação aberta (/barbeiro?dia=AAAA-MM-DD): a agenda abre nesse dia. */
+  function handleDeepLink() {
+    if (!IS_BARBER_PAGE) return;
+    const dia = new URLSearchParams(location.search).get('dia');
+    if (dia && /^\d{4}-\d{2}-\d{2}$/.test(dia)) { adm.anchor = dia; adm.range = 'day'; }
+    if (location.search) history.replaceState({ step: 1 }, '', location.pathname);
+  }
+
+  /* ---------- Conta: palavra-passe e sessões ---------- */
+  function resetPasswordForm() {
+    const f = $('#password-form');
+    f.reset();
+    ['current', 'next', 'confirm'].forEach((k) => setAccountError(k, ''));
+    $('#password-error').textContent = '';
+    togglePasswordVisibility(false);
+  }
+
+  function setAccountError(field, msg) {
+    const input = $(`#pw-${field}`);
+    $(`#e-pw-${field}`).textContent = msg || '';
+    if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+  }
+
+  function togglePasswordVisibility(show) {
+    $('#pw-show').checked = show;
+    ['current', 'next', 'confirm'].forEach((k) => { $(`#pw-${k}`).type = show ? 'text' : 'password'; });
+  }
+
+  async function submitPassword(ev) {
+    ev.preventDefault();
+    const f = ev.currentTarget.elements;
+    ['current', 'next', 'confirm'].forEach((k) => setAccountError(k, ''));
+    $('#password-error').textContent = '';
+    let bad = false;
+    if (!f.current.value) { setAccountError('current', 'Indique a palavra-passe atual.'); bad = true; }
+    if (f.next.value.length < 10) { setAccountError('next', 'Pelo menos 10 caracteres.'); bad = true; }
+    if (f.next.value !== f.confirm.value) { setAccountError('confirm', 'As duas palavras-passe novas não são iguais.'); bad = true; }
+    if (bad) { ev.currentTarget.querySelector('[aria-invalid="true"]').focus(); return; }
+    const btn = $('#password-submit');
+    btn.disabled = true;
+    btn.textContent = 'A guardar…';
+    try {
+      await api('/api/admin/password', { method: 'PUT', body: { current: f.current.value, next: f.next.value } });
+      resetPasswordForm();
+      toast('Palavra-passe alterada. Os outros dispositivos terão de entrar de novo.');
+    } catch (e) {
+      const fields = (e.data && e.data.fields) || {};
+      if (fields.current) setAccountError('current', fields.current);
+      if (fields.next) setAccountError('next', fields.next);
+      $('#password-error').textContent = e.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Mudar palavra-passe';
+    }
+  }
+
+  async function logoutOthers() {
+    const ok = await askConfirm({
+      title: 'Terminar as outras sessões?',
+      text: 'Todos os outros telemóveis e computadores com sessão iniciada terão de voltar a entrar com a palavra-passe. Este dispositivo continua com sessão.',
+      ok: 'Sim, terminar',
+    });
+    if (!ok) return;
+    try {
+      const r = await api('/api/admin/sessions/logout-others', { method: 'POST' });
+      toast(r.ended ? `Sessão terminada em ${r.ended} outro(s) dispositivo(s).` : 'Não havia outras sessões abertas.');
+    } catch (e) { toast(e.message, true); }
+  }
+
+  /* ---------- Verificação em dois passos (2FA) ---------- */
+  let twofaAction = null; // 'disable' | 'codes'
+
+  function showTwofa(part) {
+    for (const id of ['twofa-off', 'twofa-setup-form', 'twofa-codes', 'twofa-on', 'twofa-action-form']) $(`#${id}`).hidden = id !== part;
+  }
+
+  async function loadTwofa() {
+    const st = $('#twofa-status');
+    try {
+      const s = await api('/api/admin/2fa');
+      if (s.enabled) {
+        st.textContent = `Ativa. Restam ${s.recoveryLeft} código(s) de recuperação.${s.recoveryLeft <= 3 ? ' Gere novos códigos em breve.' : ''}`;
+        st.className = 'twofa-status on';
+        showTwofa('twofa-on');
+      } else {
+        st.textContent = s.canEnable ? 'Desativada.' : 'Indisponível: falta definir um SESSION_SECRET fixo no .env.';
+        st.className = 'twofa-status';
+        showTwofa('twofa-off');
+        $('#twofa-start').disabled = !s.canEnable;
+      }
+    } catch (e) { st.textContent = e.message; }
+  }
+
+  async function startTwofa() {
+    try {
+      const s = await api('/api/admin/2fa/setup', { method: 'POST' });
+      $('#twofa-qr').src = s.qr;
+      $('#twofa-secret').textContent = s.secret;
+      $('#twofa-code').value = '';
+      $('#twofa-setup-error').textContent = '';
+      showTwofa('twofa-setup-form');
+      $('#twofa-code').focus();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  function showRecoveryCodes(codes) {
+    $('#twofa-code-list').replaceChildren(...codes.map((c) => el('li', {}, el('code', {}, c))));
+    showTwofa('twofa-codes');
+    $('#twofa-status').textContent = 'Ativa.';
+    $('#twofa-status').className = 'twofa-status on';
+  }
+
+  async function submitTwofaSetup(ev) {
+    ev.preventDefault();
+    $('#twofa-setup-error').textContent = '';
+    try {
+      const r = await api('/api/admin/2fa/enable', { method: 'POST', body: { code: $('#twofa-code').value } });
+      toast('Verificação em dois passos ativada!');
+      showRecoveryCodes(r.recoveryCodes);
+    } catch (e) {
+      $('#twofa-setup-error').textContent = e.message;
+      $('#twofa-code').select();
+    }
+  }
+
+  async function copyRecoveryCodes() {
+    const text = $$('#twofa-code-list code').map((c) => c.textContent).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Códigos copiados.');
+    } catch {
+      toast('Não foi possível copiar. Escreva-os à mão ou tire uma captura de ecrã.', true);
+    }
+  }
+
+  function openTwofaAction(action) {
+    twofaAction = action;
+    $('#twofa-action-text').textContent = action === 'disable'
+      ? 'Para desativar, confirme a palavra-passe e um código da app. O login passa a pedir só a palavra-passe.'
+      : 'Para gerar novos códigos, escreva um código da app. Os códigos de recuperação antigos deixam de funcionar.';
+    $('#twofa-action-pw-field').hidden = action !== 'disable';
+    $('#twofa-action-pw').value = '';
+    $('#twofa-action-code').value = '';
+    $('#twofa-action-error').textContent = '';
+    $('#twofa-action-submit').textContent = action === 'disable' ? 'Desativar' : 'Gerar códigos';
+    $('#twofa-action-submit').className = action === 'disable' ? 'btn btn-danger-solid' : 'btn btn-primary';
+    showTwofa('twofa-action-form');
+    (action === 'disable' ? $('#twofa-action-pw') : $('#twofa-action-code')).focus();
+  }
+
+  async function submitTwofaAction(ev) {
+    ev.preventDefault();
+    $('#twofa-action-error').textContent = '';
+    try {
+      if (twofaAction === 'disable') {
+        await api('/api/admin/2fa/disable', { method: 'POST', body: { password: $('#twofa-action-pw').value, code: $('#twofa-action-code').value } });
+        toast('Verificação em dois passos desativada.');
+        loadTwofa();
+      } else {
+        const r = await api('/api/admin/2fa/recovery', { method: 'POST', body: { code: $('#twofa-action-code').value } });
+        showRecoveryCodes(r.recoveryCodes);
+      }
+    } catch (e) { $('#twofa-action-error').textContent = e.message; }
+  }
+
+  /* Segundo passo do login */
+  function showOtpStep(show) {
+    $('#login-form').hidden = show;
+    $('#otp-form').hidden = !show;
+    $('#otp-error').textContent = '';
+    if (show) { $('#otp-code').value = ''; $('#otp-code').focus(); } else { $('#l-password').focus(); }
+  }
+
+  async function submitOtp(ev) {
+    ev.preventDefault();
+    const code = $('#otp-code').value.trim();
+    if (!code) { $('#otp-error').textContent = 'Escreva o código.'; return; }
+    try {
+      const r = await api('/api/admin/login/2fa', { method: 'POST', body: { code, remember: $('#otp-remember').checked } });
+      setAuthed(true, r.csrfToken);
+      $('#login-dialog').close();
+      toast(r.usedRecovery ? `Entrou com um código de recuperação. Restam ${r.recoveryLeft}.` : 'Bem-vindo de volta!', r.usedRecovery);
+    } catch (e) {
+      if (e.data && e.data.code === '2FA_EXPIRED') {
+        showOtpStep(false);
+        $('#login-error').textContent = e.message;
+      } else {
+        $('#otp-error').textContent = e.message;
+        $('#otp-code').select();
+      }
+    }
+  }
+
+  /* ---------- Agenda ---------- */
+  /**
+   * Agenda. adm.range: 'upcoming' (próximas marcações, por defeito), 'day' ou 'week'.
+   * silent=true: atualização automática em segundo plano (sem "A carregar…").
+   */
+  async function loadAgenda({ silent = false } = {}) {
+    if (!silent) refreshPushCard();
+    loadReviewRequests();
+    const today = state.config.today;
+    adm.anchor = adm.anchor || today;
+    let from;
+    let to;
+    if (adm.range === 'upcoming') { from = today; to = addDays(today, 60); }
+    else if (adm.range === 'day') { from = adm.anchor; to = adm.anchor; }
+    else if (adm.range === 'month') { from = shiftMonthOf(adm.anchor, 0); to = addDays(shiftMonthOf(adm.anchor, 1), -1); }
+    else { from = mondayOf(adm.anchor); to = addDays(from, 6); }
+
+    $('#ag-range').textContent = adm.range === 'upcoming' ? 'Próximas marcações'
+      : adm.range === 'day' ? `${fmtLong(from)}${from === today ? ' (hoje)' : ''}`
+        : adm.range === 'month' ? `${MONTHS[parts(from)[1] - 1].replace(/^./, (c) => c.toUpperCase())} de ${parts(from)[0]}`
+          : `Semana de ${fmtDate(from)} a ${fmtDate(to)}`;
+    $('.agenda-nav').hidden = adm.range === 'upcoming';
+    $$('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === adm.range)));
+    const box = $('#agenda');
+    // Mantém a altura enquanto carrega, para o ecrã não saltar
+    box.style.minHeight = `${box.offsetHeight}px`;
+    if (!silent) box.replaceChildren(el('p', { class: 'muted loading' }, 'A carregar agenda…'));
+    try {
+      const { bookings } = await api(`/api/admin/bookings?from=${from}&to=${to}`);
+      noticeNewBookings(bookings, silent);
+      box.replaceChildren();
+      const byDay = {};
+      for (const b of bookings) (byDay[b.date] = byDay[b.date] || []).push(b);
+      if (adm.range === 'month') {
+        box.append(await renderMonth(from, byDay));
+        box.style.minHeight = '';
+        return;
+      }
+      const days = adm.range === 'day' ? [from]
+        : adm.range === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(from, i))
+          : Object.keys(byDay).sort();
+      for (const d of days) {
+        const list = byDay[d] || [];
+        if (adm.range !== 'day' && !list.length) continue;
+        const label = `${fmtLong(d)}${d === today ? ' (hoje)' : d === addDays(today, 1) ? ' (amanhã)' : ''}`;
+        const section = el('section', { class: 'agenda-day', 'aria-label': label },
+          el('h3', { class: 'agenda-day-title' }, el('span', {}, label), el('span', {}, `${list.length} marcaç${list.length === 1 ? 'ão' : 'ões'}`)));
+        if (!list.length) section.append(el('div', { class: 'empty' }, el('strong', {}, 'Sem marcações'), 'Dia livre na agenda.'));
+        for (const b of list) section.append(bookingCard(b, adm.newIds.has(b.id)));
+        box.append(section);
+      }
+      if (adm.range !== 'day' && !bookings.length) {
+        box.append(el('div', { class: 'empty' }, el('strong', {}, adm.range === 'week' ? 'Semana sem marcações' : 'Sem marcações futuras'), ''));
+      }
+    } catch (e) {
+      if (!silent) box.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, 'Erro ao carregar a agenda'), e.message));
+    }
+    box.style.minHeight = '';
+  }
+
+  /** Vista de mês: calendário com o número de marcações por dia. Tocar num dia abre a vista "Dia". */
+  async function renderMonth(first, byDay) {
+    const [y, m] = parts(first);
+    const today = state.config.today;
+    // Dias fechados (horário semanal) e dias inteiros bloqueados (folgas, férias)
+    let closedWeekdays = new Set();
+    let blockedDays = new Set();
+    try {
+      const [{ days }, { blocks }] = await Promise.all([api('/api/admin/working-hours'), api('/api/admin/blocks')]);
+      closedWeekdays = new Set(days.filter((d) => d.closed).map((d) => d.weekday));
+      for (const b of blocks.filter((x) => x.allDay)) {
+        for (let d = b.startDate; d <= b.endDate; d = addDays(d, 1)) blockedDays.add(d);
+      }
+    } catch { /* sem esta informação o calendário mostra-se na mesma */ }
+
+    const grid = el('div', { class: 'month-grid', role: 'grid', 'aria-label': `Marcações de ${MONTHS[m - 1]} de ${y}` });
+    for (const w of ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']) grid.append(el('span', { class: 'month-wd', 'aria-hidden': 'true' }, w));
+    const offset = (weekday(first) + 6) % 7;
+    for (let i = 0; i < offset; i++) grid.append(el('span', { class: 'month-blank', 'aria-hidden': 'true' }));
+    let total = 0;
+    for (let d = 1; d <= daysInMonth(y, m); d++) {
+      const ds = toStr(y, m, d);
+      const n = (byDay[ds] || []).length;
+      total += n;
+      const off = closedWeekdays.has(weekday(ds)) || blockedDays.has(ds);
+      const cls = ['month-day', n ? 'has' : '', off ? 'off' : '', ds === today ? 'today' : '', ds < today ? 'past' : ''].filter(Boolean).join(' ');
+      const what = n ? `${n} marcaç${n === 1 ? 'ão' : 'ões'}` : off ? (blockedDays.has(ds) ? 'bloqueado' : 'fechado') : 'sem marcações';
+      grid.append(el('button', {
+        type: 'button', class: cls, 'aria-label': `${fmtLong(ds)}: ${what}`,
+        onclick: () => { adm.range = 'day'; adm.anchor = ds; loadAgenda(); },
+      }, el('span', { class: 'month-num' }, d), n ? el('span', { class: 'month-count' }, n) : null));
+    }
+    return el('div', { class: 'card month-card' },
+      grid,
+      el('p', { class: 'month-legend muted small' },
+        el('span', {}, el('span', { class: 'lg lg-has' }), 'com marcações'),
+        el('span', {}, el('span', { class: 'lg lg-free' }), 'livre'),
+        el('span', {}, el('span', { class: 'lg lg-off' }), 'fechado / folga')),
+      el('p', { class: 'muted small month-total' }, total ? `${total} marcaç${total === 1 ? 'ão' : 'ões'} neste mês. Toque num dia para ver o detalhe.` : 'Sem marcações neste mês.'));
+  }
+
+  /** Primeiro dia do mês de `d` deslocado `delta` meses. */
+  function shiftMonthOf(d, delta) {
+    const [y, m] = parts(d);
+    const t = new Date(Date.UTC(y, m - 1 + delta, 1));
+    return toStr(t.getUTCFullYear(), t.getUTCMonth() + 1, 1);
+  }
+
+  /** Avisa (toast) quando aparecem marcações novas desde a última atualização. */
+  function noticeNewBookings(bookings, silent) {
+    const ids = new Set(bookings.map((b) => b.id));
+    if (silent && adm.knownIds) {
+      const fresh = bookings.filter((b) => !adm.knownIds.has(b.id));
+      if (fresh.length) {
+        fresh.forEach((b) => adm.newIds.add(b.id));
+        const b = fresh[0];
+        toast(fresh.length === 1
+          ? `Nova marcação: ${b.customerName}, ${b.dateLabel} às ${b.time}`
+          : `${fresh.length} marcações novas`);
+        loadNotifLog();
+      }
+    }
+    adm.knownIds = new Set([...(adm.knownIds || []), ...ids]);
+  }
+
+  /** Atualiza a agenda sozinha enquanto está visível (a cada 30 s e ao voltar à app). */
+  function agendaVisible() {
+    return adm.authed && !$('#view-admin').hidden && currentPanel === 'agenda' && document.visibilityState === 'visible';
+  }
+  setInterval(() => { if (agendaVisible()) loadAgenda({ silent: true }); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (agendaVisible()) loadAgenda({ silent: true }); });
+
+  function bookingCard(b, isNew = false) {
+    const actions = el('div', { class: 'bk-actions' });
+    if (b.whatsapp && !b.ended) {
+      actions.append(
+        el('a', { class: 'btn btn-small btn-ghost', href: b.whatsapp.confirm, target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp: confirmação'),
+        el('a', { class: 'btn btn-small btn-ghost', href: b.whatsapp.reminder, target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp: lembrete'),
+      );
+    }
+    // Depois do serviço: pedir avaliação no Google por WhatsApp
+    if (b.ended && b.whatsapp && b.whatsapp.review) actions.append(reviewLink(b));
+    if (!b.ended) actions.append(el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => cancelBooking(b) }, 'Apagar'));
+    return el('article', { class: `bk${isNew ? ' bk-new' : ''}${b.ended ? ' bk-done' : ''}` },
+      el('div', { class: 'bk-time' }, b.time, el('small', {}, `até ${b.endTime}`), el('small', {}, `${b.durationMin} min`)),
+      el('div', { class: 'bk-main' },
+        el('p', { class: 'bk-name' }, b.customerName,
+          el('span', { class: `badge badge-${b.source}` }, b.source === 'online' ? 'online' : 'manual'),
+          b.forcedOverlap ? el('span', { class: 'badge badge-warn' }, 'forçada') : null),
+        el('p', { class: 'bk-line' }, `${b.serviceName} · ${b.priceLabel}`),
+        b.customerPhone ? el('p', { class: 'bk-line' }, '☎ ', el('a', { href: `tel:+351${b.customerPhone}` }, b.customerPhone)) : null,
+        b.customerEmail ? el('p', { class: 'bk-line' }, '✉ ', b.customerEmail) : null,
+        b.notes ? el('p', { class: 'bk-line' }, `Notas: ${b.notes}`) : null),
+      actions);
+  }
+
+  /* ---------- Pedidos de avaliação por WhatsApp ---------- */
+
+  /** Botão que abre o WhatsApp com o pedido de avaliação e marca a marcação como "pedida". */
+  function reviewLink(b, { label } = {}) {
+    const asked = b.reviewRequest === 'whatsapp';
+    return el('a', {
+      class: `btn btn-small ${asked ? 'btn-ghost' : 'btn-primary'}`,
+      href: b.whatsapp.review, target: '_blank', rel: 'noopener noreferrer',
+      onclick: () => { if (!asked) markReview(b.id, 'whatsapp'); },
+    }, label || (asked ? 'Avaliação pedida ✓ · reenviar' : 'WhatsApp: pedir avaliação'));
+  }
+
+  async function markReview(id, kind) {
+    try {
+      await api(`/api/admin/bookings/${id}/review-request`, { method: 'POST', body: { kind } });
+      if (kind === 'dismissed') toast('Retirado da lista.');
+    } catch (e) { toast(e.message, true); }
+    // Pequena espera para o WhatsApp abrir antes de a lista mudar
+    setTimeout(() => { loadReviewRequests(); loadAgenda({ silent: true }); }, kind === 'whatsapp' ? 800 : 0);
+  }
+
+  /** Lista "Por pedir avaliação" no topo da Agenda (clientes atendidos nos últimos 7 dias). */
+  async function loadReviewRequests() {
+    const card = $('#review-card');
+    try {
+      const { configured, pending } = await api('/api/admin/review-requests');
+      const list = $('#review-list');
+      if (!configured) {
+        card.hidden = false;
+        $('#review-count').textContent = '';
+        list.replaceChildren(el('li', { class: 'muted small' }, 'Falta configurar o link de avaliação do Google (GOOGLE_REVIEW_URL no .env).'));
+        return;
+      }
+      card.hidden = pending.length === 0;
+      $('#review-count').textContent = pending.length;
+      list.replaceChildren(...pending.map((b) => el('li', { class: 'review-item' },
+        el('div', { class: 'review-who' },
+          el('strong', {}, b.customerName),
+          el('span', { class: 'muted small' }, `${b.serviceName} · ${b.weekday.split('-')[0]} ${b.dateLabel.slice(0, 5)} às ${b.time}`)),
+        el('div', { class: 'review-actions' },
+          reviewLink(b, { label: 'Pedir no WhatsApp' }),
+          el('button', { type: 'button', class: 'btn btn-small btn-ghost', title: 'Não pedir a este cliente (ex.: faltou)', onclick: () => markReview(b.id, 'dismissed') }, 'Dispensar')))));
+    } catch { card.hidden = true; }
+  }
+
+  /**
+   * Janela de confirmação própria da app (em vez de window.confirm, que alguns browsers e
+   * apps instaladas bloqueiam em silêncio). Resolve true se o utilizador confirmar.
+   */
+  function askConfirm({ title = 'Tem a certeza?', text = '', ok = 'Confirmar', danger = true } = {}) {
+    const dlg = $('#confirm-dialog');
+    $('#confirm-title').textContent = title;
+    $('#confirm-text').textContent = text;
+    const okBtn = $('#confirm-ok');
+    okBtn.textContent = ok;
+    okBtn.className = danger ? 'btn btn-danger-solid' : 'btn btn-primary';
+    return new Promise((resolve) => {
+      dlg.returnValue = '';
+      dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+      dlg.showModal();
+      $('#confirm-cancel').focus(); // por segurança, o foco fica em "Cancelar"
+    });
+  }
+
+  async function cancelBooking(b) {
+    const ok = await askConfirm({
+      title: 'Apagar esta marcação?',
+      text: `${b.customerName} · ${b.serviceName} · ${b.weekday}, ${b.dateLabel} às ${b.time}. O horário fica livre e o cliente não é avisado automaticamente.`,
+      ok: 'Sim, apagar',
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/admin/bookings/${b.id}`, { method: 'DELETE' });
+      toast('Marcação apagada.');
+      loadAgenda();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  let notifPage = 1;
+
+  async function loadNotifLog(page = notifPage) {
+    const box = $('#notif-log');
+    try {
+      const r = await api(`/api/admin/notifications?page=${page}`);
+      const { notifications } = r;
+      notifPage = r.page;
+      if (!notifications.length) { box.replaceChildren(el('p', { class: 'muted small' }, 'Ainda sem notificações.')); return; }
+      const STATUS = { sent: 'enviado', failed: 'falhou', console: 'só consola' };
+      const KIND = { new_booking: 'Nova marcação → barbeiro', review_request: 'Pedido de review', test: 'Teste de notificação' };
+      const CHANNEL = { whatsapp: 'WhatsApp', email: 'email', push: 'app' };
+      box.replaceChildren(el('table', {},
+        el('thead', {}, el('tr', {}, el('th', {}, 'Quando'), el('th', {}, 'Tipo'), el('th', {}, 'Estado'))),
+        el('tbody', {}, notifications.map((n) => el('tr', {},
+          el('td', {}, n.createdLabel),
+          el('td', {}, `${KIND[n.kind] || n.kind} (${CHANNEL[n.channel] || n.channel})`),
+          el('td', {}, STATUS[n.status] || n.status, n.error ? el('div', { class: 'muted' }, n.error) : null))))),
+        r.pages > 1 ? el('nav', { class: 'pager', 'aria-label': 'Páginas do registo' },
+          el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Página anterior', disabled: r.page <= 1, onclick: () => loadNotifLog(r.page - 1) }, '‹'),
+          el('span', { class: 'pager-info', 'aria-live': 'polite' }, `Página ${r.page} de ${r.pages}`),
+          el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Página seguinte', disabled: r.page >= r.pages, onclick: () => loadNotifLog(r.page + 1) }, '›')) : null);
+    } catch { box.replaceChildren(el('p', { class: 'muted small' }, 'Não foi possível carregar o registo.')); }
+  }
+
+  /* ---------- Marcação manual ---------- */
+  async function ensureAdminServices() {
+    const { services } = await api('/api/admin/services');
+    adm.services = services;
+    return services;
+  }
+
+  async function initManual() {
+    const sel = $('#m-service');
+    try {
+      const services = (await ensureAdminServices()).filter((s) => s.active);
+      const prev = sel.value;
+      sel.replaceChildren(...services.map((s) => el('option', { value: s.id }, `${s.name} (${s.durationMin} min · ${s.priceLabel})`)));
+      if (prev && services.some((s) => String(s.id) === prev)) sel.value = prev;
+    } catch (e) { toast(e.message, true); }
+    if (!$('#m-date').value) $('#m-date').value = state.config.today;
+    loadManualSlots();
+  }
+
+  async function loadManualSlots() {
+    const box = $('#m-slots');
+    const serviceId = $('#m-service').value;
+    const date = $('#m-date').value;
+    if (!serviceId || !date) { box.replaceChildren(); return; }
+    box.replaceChildren(el('p', { class: 'muted loading small' }, 'A carregar…'));
+    try {
+      const { slots } = await api(`/api/availability/slots?serviceId=${serviceId}&date=${date}`);
+      box.replaceChildren();
+      if (!slots.length) { box.append(el('p', { class: 'muted small slots-note' }, 'Sem horas livres online neste dia. Pode escrever uma hora acima e forçar.')); return; }
+      for (const t of slots) {
+        box.append(el('button', {
+          type: 'button', class: 'slot', 'aria-pressed': String($('#m-time').value === t),
+          onclick: (ev) => {
+            $('#m-time').value = t;
+            $$('#m-slots .slot').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget)));
+          },
+        }, t));
+      }
+    } catch (e) { box.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
+  }
+
+  async function submitManual(ev, force = false) {
+    if (ev) ev.preventDefault();
+    const form = $('#manual-form');
+    const f = form.elements;
+    $('#manual-error').textContent = '';
+    if (f.name.value.trim().length < 2) { $('#manual-error').textContent = 'Indique o nome do cliente.'; f.name.focus(); return; }
+    if (!f.date.value || !f.time.value) { $('#manual-error').textContent = 'Indique o dia e a hora.'; return; }
+    const body = {
+      serviceId: Number(f.serviceId.value), date: f.date.value, time: f.time.value.slice(0, 5),
+      name: f.name.value, phone: f.phone.value, email: f.email.value, notes: f.notes.value, force,
+    };
+    try {
+      const { booking } = await api('/api/admin/bookings', { method: 'POST', body });
+      toast(`Marcação guardada: ${booking.customerName}, ${booking.dateLabel} às ${booking.time}.`);
+      ['name', 'phone', 'email', 'notes', 'time'].forEach((k) => { f[k].value = ''; });
+      loadManualSlots();
+    } catch (e) {
+      if (e.status === 409 && e.data && e.data.canForce) {
+        const ok = await askConfirm({
+          title: 'Marcar mesmo assim?',
+          text: e.message.replace(/^Atenção: /, '').replace(/ Quer marcar mesmo assim\?$/, ''),
+          ok: 'Sim, marcar', danger: false,
+        });
+        if (ok) submitManual(null, true);
+      } else {
+        $('#manual-error').textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message;
+      }
+    }
+  }
+
+  /* ---------- Bloqueios ---------- */
+  async function loadBlocks() {
+    const form = $('#block-form');
+    if (!form.elements.date.value) form.elements.date.value = state.config.today;
+    if (!form.elements.startDate.value) form.elements.startDate.value = state.config.today;
+    const list = $('#blocks');
+    list.replaceChildren(el('li', { class: 'muted loading' }, 'A carregar…'));
+    try {
+      const { blocks } = await api('/api/admin/blocks');
+      list.replaceChildren();
+      if (!blocks.length) list.append(el('li', { class: 'muted' }, 'Sem bloqueios futuros.'));
+      for (const b of blocks) {
+        list.append(el('li', {},
+          el('span', {}, el('strong', {}, b.label), b.reason ? el('span', { class: 'muted' }, ` · ${b.reason}`) : null),
+          el('button', {
+            type: 'button', class: 'btn btn-small btn-danger',
+            onclick: async () => {
+              const ok = await askConfirm({
+                title: 'Remover este bloqueio?',
+                text: `${b.label}${b.reason ? ` · ${b.reason}` : ''}. O horário volta a ficar disponível para marcações.`,
+                ok: 'Sim, remover',
+              });
+              if (!ok) return;
+              try { await api(`/api/admin/blocks/${b.id}`, { method: 'DELETE' }); toast('Bloqueio removido.'); loadBlocks(); } catch (e) { toast(e.message, true); }
+            },
+          }, 'Remover')));
+      }
+    } catch (e) { list.replaceChildren(el('li', { class: 'form-error' }, e.message)); }
+  }
+
+  function syncBlockKind() {
+    const kind = $('#block-form').elements.kind.value;
+    $('.kind-hours').hidden = kind !== 'hours';
+    $('.kind-days').hidden = kind !== 'days';
+  }
+
+  async function submitBlock(ev) {
+    ev.preventDefault();
+    const f = ev.currentTarget.elements;
+    $('#block-error').textContent = '';
+    const kind = f.kind.value;
+    const body = kind === 'hours'
+      ? { kind, date: f.date.value, from: f.from.value.slice(0, 5), to: f.to.value.slice(0, 5), reason: f.reason.value }
+      : { kind, startDate: f.startDate.value, endDate: f.endDate.value || f.startDate.value, reason: f.reason.value };
+    try {
+      const r = await api('/api/admin/blocks', { method: 'POST', body });
+      toast(r.affectedBookings
+        ? `Bloqueado. Atenção: há ${r.affectedBookings} marcação(ões) nesse período, veja a agenda.`
+        : 'Horário bloqueado.', !!r.affectedBookings);
+      f.reason.value = '';
+      loadBlocks();
+    } catch (e) { $('#block-error').textContent = e.message; }
+  }
+
+  /* ---------- Serviços ---------- */
+  async function loadServicesAdmin() {
+    const box = $('#services-admin');
+    box.replaceChildren(el('p', { class: 'muted loading' }, 'A carregar…'));
+    try {
+      const services = await ensureAdminServices();
+      box.replaceChildren();
+      for (const s of services) box.append(serviceForm(s));
+    } catch (e) { box.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
+  }
+
+  function serviceForm(s) {
+    const id = `sv${s.id}`;
+    const err = el('p', { class: 'form-error', role: 'alert' });
+    const form = el('form', { class: `form card svc-row${s.active ? '' : ' inactive'}`, novalidate: true },
+      el('div', { class: 'grid-3' },
+        el('div', { class: 'field' }, el('label', { for: `${id}-n` }, 'Nome'), el('input', { id: `${id}-n`, name: 'name', value: s.name, maxlength: 60, required: true })),
+        el('div', { class: 'field' }, el('label', { for: `${id}-d` }, 'Min'), el('input', { id: `${id}-d`, name: 'durationMin', type: 'number', min: 5, max: 480, step: 5, value: s.durationMin })),
+        el('div', { class: 'field' }, el('label', { for: `${id}-p` }, 'Preço €'), el('input', { id: `${id}-p`, name: 'price', inputmode: 'decimal', value: (s.priceCents / 100).toFixed(2).replace('.', ',') }))),
+      el('div', { class: 'row-actions' },
+        el('label', { class: 'check-inline' }, el('input', { type: 'checkbox', name: 'active', checked: s.active }), 'Ativo (visível para clientes)'),
+        el('button', { type: 'submit', class: 'btn btn-small btn-primary' }, 'Guardar')),
+      err);
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      err.textContent = '';
+      const f = form.elements;
+      try {
+        await api(`/api/admin/services/${s.id}`, { method: 'PUT', body: { name: f.name.value, durationMin: Number(f.durationMin.value), price: f.price.value, active: f.active.checked } });
+        toast('Serviço guardado.');
+        loadServicesAdmin();
+        loadServices();
+      } catch (e) { err.textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message; }
+    });
+    return form;
+  }
+
+  async function submitNewService(ev) {
+    ev.preventDefault();
+    const form = ev.currentTarget;
+    const f = form.elements;
+    $('#service-error').textContent = '';
+    try {
+      await api('/api/admin/services', { method: 'POST', body: { name: f.name.value, durationMin: Number(f.durationMin.value), price: f.price.value } });
+      form.reset();
+      toast('Serviço criado.');
+      loadServicesAdmin();
+      loadServices();
+    } catch (e) { $('#service-error').textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message; }
+  }
+
+  /* ---------- Horário e regras ---------- */
+  async function loadHours() {
+    const box = $('#hours-rows');
+    try {
+      const [{ days }, { settings }] = await Promise.all([api('/api/admin/working-hours'), api('/api/admin/settings')]);
+      box.replaceChildren(...days.map(hoursRow));
+      $('#st-notice').value = settings.minNoticeMinutes;
+      $('#st-advance').value = settings.maxAdvanceDays;
+      $('#st-buffer').value = settings.bufferMinutes;
+      $('#st-step').value = String(settings.slotStepMinutes);
+    } catch (e) { box.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
+  }
+
+  function hoursRow(d) {
+    const id = `wd${d.weekday}`;
+    const t = (name, label, value) => el('div', { class: 'field' },
+      el('label', { for: `${id}-${name}` }, label),
+      el('input', { id: `${id}-${name}`, name, type: 'time', step: 300, value }));
+    const closed = el('input', { type: 'checkbox', name: 'closed', checked: d.closed });
+    const row = el('div', { class: `hours-row${d.closed ? ' closed' : ''}`, dataset: { weekday: d.weekday } },
+      el('div', { class: 'hours-row-head' }, el('strong', {}, d.label),
+        el('label', { class: 'check-inline' }, closed, 'Fechado')),
+      el('div', { class: 'hours-times' },
+        t('open', 'Abre', d.open), t('close', 'Fecha', d.close), t('breakStart', 'Pausa de', d.breakStart), t('breakEnd', 'Pausa até', d.breakEnd)));
+    closed.addEventListener('change', () => row.classList.toggle('closed', closed.checked));
+    return row;
+  }
+
+  async function submitHours(ev) {
+    ev.preventDefault();
+    $('#hours-error').textContent = '';
+    const days = $$('#hours-rows .hours-row').map((r) => {
+      const v = (n) => (r.querySelector(`[name="${n}"]`).value || '').slice(0, 5);
+      return { weekday: Number(r.dataset.weekday), closed: r.querySelector('[name="closed"]').checked, open: v('open'), close: v('close'), breakStart: v('breakStart'), breakEnd: v('breakEnd') };
+    });
+    try {
+      await api('/api/admin/working-hours', { method: 'PUT', body: { days } });
+      toast('Horário guardado.');
+    } catch (e) { $('#hours-error').textContent = e.message; }
+  }
+
+  async function submitSettings(ev) {
+    ev.preventDefault();
+    $('#settings-error').textContent = '';
+    try {
+      await api('/api/admin/settings', { method: 'PUT', body: { minNoticeMinutes: Number($('#st-notice').value), maxAdvanceDays: Number($('#st-advance').value), bufferMinutes: Number($('#st-buffer').value), slotStepMinutes: Number($('#st-step').value) } });
+      state.config = await api('/api/config');
+      toast('Regras guardadas.');
+    } catch (e) { $('#settings-error').textContent = e.message; }
+  }
+
+  /* ================================================================
+     Arranque
+     ================================================================ */
+  async function init() {
+    // Se o ficheiro do logótipo ainda não existir, esconde-o em vez de mostrar uma imagem partida
+    $$('.js-logo').forEach((img) => {
+      const hide = () => { img.hidden = true; };
+      if (img.complete && img.naturalWidth === 0) hide(); else img.addEventListener('error', hide);
+    });
+    try {
+      state.config = await api('/api/config');
+      $('#shop-name').textContent = state.config.shopName;
+      $$('.js-shop-name').forEach((e) => { e.textContent = state.config.shopName; });
+      document.title = `Marcações · ${state.config.shopName}`;
+    } catch (e) {
+      toast(e.message, true);
+      state.config = { today: new Date().toISOString().slice(0, 10), maxDate: addDays(new Date().toISOString().slice(0, 10), 60), shopName: 'Barbearia' };
+    }
+    history.replaceState({ step: 1 }, '');
+    goStep(1, { focus: false, push: false });
+    loadServices();
+    if ('serviceWorker' in navigator) swRegistration = navigator.serviceWorker.register('/sw.js').catch(() => null);
+    handleDeepLink();
+    checkSession();
+
+    window.addEventListener('popstate', (ev) => showStepFromHistory((ev.state && ev.state.step) || 1));
+    $('#back-btn').addEventListener('click', () => {
+      if ($('#view-admin').hidden) { goBack(); return; }
+      showPanel(currentPanel === 'settings' ? 'agenda' : 'settings');
+    });
+    $('#settings-btn').addEventListener('click', () => showPanel(currentPanel === 'settings' ? 'agenda' : 'settings'));
+    $$('.settings-item').forEach((b) => b.addEventListener('click', () => showPanel(b.dataset.open)));
+    $('#client-form').addEventListener('submit', submitClient);
+    $('#cal-prev').addEventListener('click', () => shiftMonth(-1));
+    $('#cal-next').addEventListener('click', () => shiftMonth(1));
+    $('#booking-submit').addEventListener('click', submitBooking);
+    $('#book-again').addEventListener('click', () => startNewBooking());
+
+    $('#push-enable').addEventListener('click', enablePush);
+    $('#push-prompt-enable').addEventListener('click', enablePush);
+    $('#push-disable').addEventListener('click', disablePush);
+    $('#push-test').addEventListener('click', testPush);
+    $('#login-form').addEventListener('submit', submitLogin);
+    $('#login-cancel').addEventListener('click', () => $('#login-dialog').close());
+    // Na página do barbeiro, fechar o login sem entrar volta à página pública
+    $('#login-dialog').addEventListener('close', () => { if (IS_BARBER_PAGE && !adm.authed) location.href = '/'; });
+    $('#logout-btn').addEventListener('click', logout);
+    $$('#main-tabs .tab[data-view]').forEach((t) => t.addEventListener('click', () => setView(t.dataset.view)));
+
+    $$('.subtab').forEach((t) => t.addEventListener('click', () => showPanel(t.dataset.panel)));
+    $('.subtabs').addEventListener('keydown', (ev) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
+      const tabs = $$('.subtab');
+      const i = tabs.indexOf(document.activeElement);
+      if (i < 0) return;
+      const next = tabs[(i + (ev.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      next.click();
+    });
+
+    $$('.seg-btn').forEach((b) => b.addEventListener('click', () => { adm.range = b.dataset.range; if (adm.range === 'upcoming') adm.anchor = state.config.today; loadAgenda(); }));
+    $('#ag-prev').addEventListener('click', () => { adm.anchor = adm.range === 'month' ? shiftMonthOf(adm.anchor, -1) : addDays(adm.anchor, adm.range === 'day' ? -1 : -7); loadAgenda(); });
+    $('#ag-next').addEventListener('click', () => { adm.anchor = adm.range === 'month' ? shiftMonthOf(adm.anchor, 1) : addDays(adm.anchor, adm.range === 'day' ? 1 : 7); loadAgenda(); });
+    $('#ag-today').addEventListener('click', () => { adm.anchor = state.config.today; loadAgenda(); });
+
+    $('#manual-form').addEventListener('submit', (ev) => submitManual(ev));
+    $('#m-service').addEventListener('change', loadManualSlots);
+    $('#m-date').addEventListener('change', loadManualSlots);
+    $('#block-form').addEventListener('submit', submitBlock);
+    $$('#block-form [name="kind"]').forEach((r) => r.addEventListener('change', syncBlockKind));
+    $('#service-new').addEventListener('submit', submitNewService);
+    $('#hours-form').addEventListener('submit', submitHours);
+    $('#settings-form').addEventListener('submit', submitSettings);
+    $('#password-form').addEventListener('submit', submitPassword);
+    $('#pw-show').addEventListener('change', (ev) => togglePasswordVisibility(ev.currentTarget.checked));
+    $('#logout-others').addEventListener('click', logoutOthers);
+    $('#otp-form').addEventListener('submit', submitOtp);
+    $('#otp-back').addEventListener('click', () => showOtpStep(false));
+    $('#twofa-start').addEventListener('click', startTwofa);
+    $('#twofa-setup-form').addEventListener('submit', submitTwofaSetup);
+    $('#twofa-setup-cancel').addEventListener('click', loadTwofa);
+    $('#twofa-copy').addEventListener('click', copyRecoveryCodes);
+    $('#twofa-codes-done').addEventListener('click', loadTwofa);
+    $('#twofa-disable').addEventListener('click', () => openTwofaAction('disable'));
+    $('#twofa-new-codes').addEventListener('click', () => openTwofaAction('codes'));
+    $('#twofa-action-form').addEventListener('submit', submitTwofaAction);
+    $('#twofa-action-cancel').addEventListener('click', loadTwofa);
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

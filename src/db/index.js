@@ -1,0 +1,158 @@
+'use strict';
+// Base de dados via libSQL (formato SQLite). Funciona com um ficheiro local (desenvolvimento,
+// `npm start`) e com o Turso na nuvem (Netlify). O SQL é o mesmo nos dois casos.
+//
+// API (assíncrona):
+//   await db.get(sql, ...args)   -> primeira linha ou undefined
+//   await db.all(sql, ...args)   -> array de linhas
+//   await db.run(sql, ...args)   -> { changes, lastInsertRowid }
+//   await db.tx(async (t) => …)  -> transação de escrita (BEGIN IMMEDIATE); `t` tem a mesma API
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { SCHEMA_SQL, SCHEMA_VERSION } = require('./schema');
+
+const DEFAULT_SETTINGS = {
+  min_notice_minutes: '60',
+  max_advance_days: '60',
+  slot_step_minutes: '15',
+  buffer_minutes: '0', // intervalo mínimo entre clientes (o barbeiro trabalha seguido)
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isBusy = (e) => /SQLITE_BUSY|database is locked/i.test(`${e && (e.code || '')} ${e && e.message}`);
+
+function toArgs(args) {
+  return args.map((a) => (a === undefined ? null : a));
+}
+
+function toRow(row, columns) {
+  if (!row) return undefined;
+  const o = {};
+  columns.forEach((c, i) => { o[c] = row[i]; });
+  return o;
+}
+
+class Db {
+  constructor(executor, { client = executor, inTx = false } = {}) {
+    this.x = executor;
+    this.client = client;
+    this.inTx = inTx;
+    this.chain = Promise.resolve(); // dentro de uma transação, os comandos correm em fila
+  }
+
+  async exec(sql, args) {
+    if (this.inTx) {
+      const p = this.chain.then(() => this.x.execute({ sql, args: toArgs(args) }));
+      this.chain = p.catch(() => {});
+      return p;
+    }
+    // Fora de transações, uma escrita pode encontrar a BD ocupada por outro processo: tentar de novo.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.x.execute({ sql, args: toArgs(args) });
+      } catch (e) {
+        if (this.inTx || !isBusy(e) || attempt >= 100) throw e;
+        await sleep(20 + Math.random() * 30);
+      }
+    }
+  }
+
+  async get(sql, ...args) {
+    const r = await this.exec(sql, args);
+    return toRow(r.rows[0], r.columns);
+  }
+
+  async all(sql, ...args) {
+    const r = await this.exec(sql, args);
+    return r.rows.map((row) => toRow(row, r.columns));
+  }
+
+  async run(sql, ...args) {
+    const r = await this.exec(sql, args);
+    return { changes: r.rowsAffected, lastInsertRowid: r.lastInsertRowid == null ? null : Number(r.lastInsertRowid) };
+  }
+
+  async script(sql) {
+    return this.client.executeMultiple(sql);
+  }
+
+  /**
+   * Transação de escrita. Bloqueia outras escritas até terminar (equivale a BEGIN IMMEDIATE),
+   * por isso o que se verifica dentro dela continua válido no momento do INSERT.
+   * Se outra transação estiver a decorrer, espera e tenta de novo (até ~10 s).
+   */
+  async tx(fn) {
+    if (this.inTx) return fn(this);
+    for (let attempt = 0; ; attempt++) {
+      let t;
+      try {
+        t = await this.client.transaction('write');
+      } catch (e) {
+        if (isBusy(e) && attempt < 300) { await sleep(10 + Math.random() * 40); continue; }
+        throw e;
+      }
+      try {
+        const result = await fn(new Db(t, { client: this.client, inTx: true }));
+        await t.commit();
+        return result;
+      } catch (e) {
+        try { await t.rollback(); } catch { /* já terminada */ }
+        if (isBusy(e) && attempt < 300) { await sleep(10 + Math.random() * 40); continue; }
+        throw e;
+      } finally {
+        t.close();
+      }
+    }
+  }
+
+  close() {
+    this.client.close();
+  }
+}
+
+function isRemote(url) {
+  return /^(libsql|https?|wss?):\/\//.test(url);
+}
+
+/** Abre a BD: `url` é um ficheiro local (caminho ou file:…) ou um endereço do Turso (libsql://…). */
+async function openDb(url, { authToken } = {}) {
+  let client;
+  if (isRemote(url)) {
+    // Cliente só HTTP: não precisa de módulos nativos (adequado às funções do Netlify)
+    const { createClient } = require('@libsql/client/web');
+    client = createClient({ url, authToken });
+  } else {
+    const file = url.replace(/^file:/, '');
+    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+    const { createClient } = require('@libsql/client');
+    client = createClient({ url: `file:${path.resolve(file).split(path.sep).join('/')}` });
+    await client.execute('PRAGMA journal_mode = WAL');
+  }
+  const db = new Db(client);
+  await migrate(db);
+  return db;
+}
+
+/** Cria/atualiza as tabelas (pode correr sempre: só acrescenta o que falta). */
+async function migrate(db) {
+  // Já está na versão atual? Então não há nada a fazer (arranque mais rápido nas funções do Netlify).
+  try {
+    const v = await db.get("SELECT value FROM settings WHERE key = 'schema_version'");
+    if (v && Number(v.value) >= SCHEMA_VERSION) return;
+  } catch { /* BD nova: a tabela settings ainda não existe */ }
+  await db.script(SCHEMA_SQL);
+  const cols = new Set((await db.all('PRAGMA table_info(bookings)')).map((c) => c.name));
+  if (!cols.has('review_request')) await db.run('ALTER TABLE bookings ADD COLUMN review_request TEXT');
+  if (!cols.has('review_request_at')) await db.run('ALTER TABLE bookings ADD COLUMN review_request_at TEXT');
+  if (!cols.has('public_token')) {
+    await db.run('ALTER TABLE bookings ADD COLUMN public_token TEXT');
+    await db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_public_token ON bookings (public_token)');
+  }
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+    await db.run('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', k, v);
+  }
+  await db.run("INSERT INTO settings (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(SCHEMA_VERSION));
+}
+
+module.exports = { openDb, migrate, Db, DEFAULT_SETTINGS };
