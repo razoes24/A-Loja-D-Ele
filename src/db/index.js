@@ -15,7 +15,7 @@ const { SCHEMA_SQL, SCHEMA_VERSION } = require('./schema');
 const DEFAULT_SETTINGS = {
   min_notice_minutes: '60',
   max_advance_days: '60',
-  slot_step_minutes: '15',
+  slot_step_minutes: '30',
   buffer_minutes: '0', // intervalo mínimo entre clientes (o barbeiro trabalha seguido)
 };
 

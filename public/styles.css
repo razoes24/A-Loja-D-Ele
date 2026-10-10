@@ -532,3 +532,7 @@ input, select, textarea { font-size: max(16px, 1em); }
 .pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; }
 .pager-info { font-size: .88rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .pager .icon-btn { width: 40px; height: 40px; font-size: 1.3rem; }
+
+/* Agenda: botão do período (meio das setas). Fora do período atual fica realçado: tocar volta a hoje. */
+#ag-today { min-width: 7.5rem; white-space: nowrap; }
+#ag-today.is-away { border-color: var(--accent); color: var(--accent); }

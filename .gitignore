@@ -10,3 +10,5 @@ npm-debug.log*
 dist/
 .netlify/
 .claude/
+.env.*
+!.env.example

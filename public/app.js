@@ -817,6 +817,31 @@
         : adm.range === 'month' ? `${MONTHS[parts(from)[1] - 1].replace(/^./, (c) => c.toUpperCase())} de ${parts(from)[0]}`
           : `Semana de ${fmtDate(from)} a ${fmtDate(to)}`;
     $('.agenda-nav').hidden = adm.range === 'upcoming';
+    // Botão do meio: diz o período que está a ver; tocar volta ao período atual
+    const shortDate = (d) => { const [, mm, dd] = parts(d); return `${String(dd).padStart(2, '0')}/${String(mm).padStart(2, '0')}`; };
+    let navLabel;
+    let isCurrent;
+    if (adm.range === 'day') {
+      isCurrent = from === today;
+      navLabel = from === today ? 'Hoje' : from === addDays(today, 1) ? 'Amanhã' : from === addDays(today, -1) ? 'Ontem'
+        : `${WEEKDAYS_LONG[weekday(from)].slice(0, 3)}, ${shortDate(from)}`;
+    } else if (adm.range === 'week') {
+      const thisWeek = mondayOf(today);
+      isCurrent = from === thisWeek;
+      navLabel = isCurrent ? 'Esta semana' : from === addDays(thisWeek, 7) ? 'Próxima semana' : from === addDays(thisWeek, -7) ? 'Semana passada'
+        : `${shortDate(from)} – ${shortDate(to)}`;
+    } else if (adm.range === 'month') {
+      isCurrent = from === shiftMonthOf(today, 0);
+      navLabel = isCurrent ? 'Este mês' : `${MONTHS[parts(from)[1] - 1].replace(/^./, (c) => c.toUpperCase())} ${parts(from)[0]}`;
+    }
+    if (navLabel) {
+      const navBtn = $('#ag-today');
+      navBtn.textContent = navLabel;
+      navBtn.classList.toggle('is-away', !isCurrent);
+      const back = adm.range === 'day' ? 'Voltar a hoje' : adm.range === 'week' ? 'Voltar a esta semana' : 'Voltar a este mês';
+      navBtn.title = isCurrent ? '' : back;
+      navBtn.setAttribute('aria-label', isCurrent ? navLabel : `${navLabel}. ${back}`);
+    }
     $$('.seg-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === adm.range)));
     const box = $('#agenda');
     // Mantém a altura enquanto carrega, para o ecrã não saltar
@@ -1341,7 +1366,8 @@
       next.click();
     });
 
-    $$('.seg-btn').forEach((b) => b.addEventListener('click', () => { adm.range = b.dataset.range; if (adm.range === 'upcoming') adm.anchor = state.config.today; loadAgenda(); }));
+    // Mudar de vista (Dia/Semana/Mês) volta sempre ao período de hoje
+    $$('.seg-btn').forEach((b) => b.addEventListener('click', () => { adm.range = b.dataset.range; adm.anchor = state.config.today; loadAgenda(); }));
     $('#ag-prev').addEventListener('click', () => { adm.anchor = adm.range === 'month' ? shiftMonthOf(adm.anchor, -1) : addDays(adm.anchor, adm.range === 'day' ? -1 : -7); loadAgenda(); });
     $('#ag-next').addEventListener('click', () => { adm.anchor = adm.range === 'month' ? shiftMonthOf(adm.anchor, 1) : addDays(adm.anchor, adm.range === 'day' ? 1 : 7); loadAgenda(); });
     $('#ag-today').addEventListener('click', () => { adm.anchor = state.config.today; loadAgenda(); });
