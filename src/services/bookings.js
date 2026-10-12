@@ -227,19 +227,37 @@ async function cancelBooking(db, id, now) {
 const REVIEW_REQUEST_DAYS = 7;
 
 /**
+ * Condição SQL (marcação com o alias "b"): a este cliente — mesmo email ou mesmo telemóvel — já foi
+ * pedida avaliação noutra marcação (email automático enviado/a enviar, ou pedido por WhatsApp).
+ * Cada pessoa só pode avaliar uma vez no Google, por isso só se pede uma vez a cada cliente.
+ */
+const ALREADY_ASKED_SQL = `EXISTS (SELECT 1 FROM bookings o WHERE o.id <> b.id
+    AND (o.review_email_sent IN (1, 2) OR o.review_request = 'whatsapp')
+    AND ((b.customer_email IS NOT NULL AND b.customer_email <> '' AND lower(o.customer_email) = lower(b.customer_email))
+      OR (b.customer_phone IS NOT NULL AND b.customer_phone <> '' AND o.customer_phone = b.customer_phone)))`;
+
+/** Já foi pedida avaliação a este cliente noutra marcação? */
+async function alreadyAskedForReview(db, bookingId) {
+  return Boolean(await db.get(`SELECT 1 AS x FROM bookings b WHERE b.id = ? AND ${ALREADY_ASKED_SQL}`, bookingId));
+}
+
+/**
  * Clientes atendidos nos últimos 7 dias, com telemóvel, a quem ainda não foi pedida avaliação
  * (nem por WhatsApp nem por email automático já enviado).
  */
 async function listPendingReviewRequests(db, now) {
   const since = new Date(now.getTime() - REVIEW_REQUEST_DAYS * 24 * 3600e3).toISOString();
   const rows = await db.all(
-    `SELECT * FROM bookings
+    `SELECT * FROM bookings b
      WHERE status = 'confirmed' AND customer_phone IS NOT NULL AND review_request IS NULL
-       AND review_email_sent <> 1 AND end_at <= ? AND end_at > ?
+       AND review_email_sent NOT IN (1, 2) AND end_at <= ? AND end_at > ?
+       AND NOT ${ALREADY_ASKED_SQL}
      ORDER BY end_at DESC LIMIT 50`,
     now.toISOString(), since
   );
-  return rows.map((r) => present(r, { admin: true }));
+  // O mesmo cliente com várias marcações na semana aparece uma vez só (a mais recente)
+  const seen = new Set();
+  return rows.filter((r) => !seen.has(r.customer_phone) && seen.add(r.customer_phone)).map((r) => present(r, { admin: true }));
 }
 
 /**
@@ -272,6 +290,7 @@ async function listBookings(db, fromDate, toDate, { includeCancelled = false } =
 }
 
 module.exports = {
+  alreadyAskedForReview,
   validatePublicInput, validateManualInput, createBooking, cancelBooking, listBookings, present, formatPrice,
   listPendingReviewRequests, setReviewRequest,
   MAX_ACTIVE_FUTURE_PER_EMAIL,

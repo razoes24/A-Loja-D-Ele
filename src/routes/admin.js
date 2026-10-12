@@ -128,10 +128,16 @@ router.delete('/bookings/:id', async (req, res) => {
 /* ---------- Pedidos de avaliação por WhatsApp ---------- */
 
 router.get('/review-requests', async (req, res) => {
+  const db = req.app.locals.db;
+  const enabled = await admin.getWhatsappReviews(db);
   res.json({
+    enabled,
     configured: Boolean(config.googleReviewUrl),
-    pending: await bookings.listPendingReviewRequests(req.app.locals.db, clock.now()),
+    pending: enabled ? await bookings.listPendingReviewRequests(db, clock.now()) : [],
   });
+});
+router.put('/settings/whatsapp-reviews', async (req, res) => {
+  res.json({ enabled: await admin.setWhatsappReviews(req.app.locals.db, (req.body || {}).enabled) });
 });
 router.post('/bookings/:id/review-request', async (req, res) => {
   const kind = (req.body || {}).kind;

@@ -79,3 +79,21 @@ test('clientes que já receberam o email automático não aparecem na lista', as
   await runReviewJob({ db, now: at('2026-10-16', '13:30'), sendEmail: async () => ({ status: 'sent' }), cfg: { ...config, googleReviewUrl: REVIEW_URL, reviewDelayHours: 3, reviewMaxLateHours: 48 } });
   assert.equal((await bookings.listPendingReviewRequests(db, at('2026-10-16', '14:00'))).length, 0);
 }));
+
+test('lista do WhatsApp: cliente a quem já se pediu não volta a aparecer; várias marcações do mesmo cliente aparecem uma vez', async () => withReviewUrl(async () => {
+  const db = await testDb();
+  const first = await online(db, { date: '2026-10-14', time: '15:00' });
+  await bookings.setReviewRequest(db, first.id, 'whatsapp', at('2026-10-14', '17:00'));
+  await online(db, { date: '2026-10-16', time: '10:00', email: 'outro@example.com' }); // mesmo telemóvel
+
+  const other1 = await online(db, { date: '2026-10-15', time: '15:00', email: 'b@example.com', phone: '931111111' });
+  const other2 = await online(db, { date: '2026-10-16', time: '11:00', email: 'b@example.com', phone: '931111111' });
+
+  const list = await bookings.listPendingReviewRequests(db, at('2026-10-16', '12:00'));
+  assert.deepEqual(list.map((b) => b.id), [other2.id], 'só a marcação mais recente do cliente B');
+  assert.ok(other1);
+
+  // Dispensar não conta como "já pedido": a próxima visita volta a aparecer
+  await bookings.setReviewRequest(db, other2.id, 'dismissed', at('2026-10-16', '12:00'));
+  assert.deepEqual((await bookings.listPendingReviewRequests(db, at('2026-10-16', '12:00'))).map((b) => b.id), [other1.id]);
+}));

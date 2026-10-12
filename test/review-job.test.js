@@ -120,3 +120,30 @@ test('o email escapa o nome do cliente e tem versão de texto', async () => {
   assert.match(m.text, /https:\/\/g\.co\/r/);
   assert.match(m.subject, /Obrigado/);
 });
+
+test('em produção sem Resend: não dá os emails como enviados (ficam pendentes e na lista do WhatsApp)', async () => {
+  const { db, row } = await setup();
+  const res = await runReviewJob({ db, now: at('2026-10-16', '19:00'), cfg: { ...CFG, isProduction: true } });
+  assert.equal(res.pendingNoEmail, true);
+  assert.equal((await db.get('SELECT review_email_sent FROM bookings WHERE id = ?', row.id)).review_email_sent, 0);
+  assert.equal((await bookings.listPendingReviewRequests(db, at('2026-10-16', '19:00'))).length, 1);
+});
+
+test('só se pede avaliação uma vez a cada cliente (mesmo email ou mesmo telemóvel)', async () => {
+  const { db } = await setup(); // João, sexta 16/10 15:00, joao@example.com
+  const mail = mockMailer();
+  assert.equal((await run(db, at('2026-10-16', '18:30'), mail)).sent, 1);
+
+  // Volta no sábado com o mesmo email (outro telemóvel) e outro dia com o mesmo telemóvel (outro email)
+  const sameEmail = await bookings.createBooking(db, bookings.validatePublicInput({ ...onlineInput(db, { date: '2026-10-17', time: '10:00', phone: '939999999' }), consent: true }), { source: 'online', now: BOOKED_AT });
+  const samePhone = await bookings.createBooking(db, bookings.validatePublicInput({ ...onlineInput(db, { date: '2026-10-17', time: '11:00', email: 'outro@example.com' }), consent: true }), { source: 'online', now: BOOKED_AT });
+  // E um cliente novo, que deve receber
+  await bookings.createBooking(db, bookings.validatePublicInput({ ...onlineInput(db, { date: '2026-10-17', time: '12:00', email: 'novo@example.com', phone: '938888888' }), consent: true }), { source: 'online', now: BOOKED_AT });
+
+  const res = await run(db, at('2026-10-17', '18:00'), mail);
+  assert.equal(res.skippedAlreadyAsked, 2);
+  assert.deepEqual(mail.sent.map((m) => m.to), ['joao@example.com', 'novo@example.com']);
+  for (const b of [sameEmail, samePhone]) {
+    assert.equal((await db.get('SELECT review_email_status FROM bookings WHERE id = ?', b.id)).review_email_status, 'already_asked');
+  }
+});

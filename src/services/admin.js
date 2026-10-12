@@ -185,7 +185,22 @@ async function updateSettings(db, body = {}) {
   return availability.getSettings(db);
 }
 
+/* ---------- Pedidos de avaliação por WhatsApp (ligar/desligar) ---------- */
+
+/** Desligado por defeito: só aparece na Agenda quando o barbeiro o ativar nas Definições. */
+async function getWhatsappReviews(db) {
+  const row = await db.get("SELECT value FROM settings WHERE key = 'whatsapp_reviews'");
+  return Boolean(row && row.value === '1');
+}
+
+async function setWhatsappReviews(db, enabled) {
+  if (typeof enabled !== 'boolean') throw new HttpError(400, 'Valor inválido.');
+  await db.run("INSERT INTO settings (key, value) VALUES ('whatsapp_reviews', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", enabled ? '1' : '0');
+  return enabled;
+}
+
 module.exports = {
+  getWhatsappReviews, setWhatsappReviews,
   listServices, createService, updateService, parsePriceToCents,
   listWorkingHours, updateWorkingHours,
   createBlock, listBlocks, deleteBlock,

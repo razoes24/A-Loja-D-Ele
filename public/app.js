@@ -401,7 +401,7 @@
   /* ================================================================
      ÁREA DO BARBEIRO
      ================================================================ */
-  const adm = { authed: false, range: 'upcoming', anchor: null, services: [], knownIds: null, newIds: new Set() };
+  const adm = { waReviews: false, authed: false, range: 'upcoming', anchor: null, services: [], knownIds: null, newIds: new Set() };
 
   function setView(view) {
     $('#view-book').hidden = view !== 'book';
@@ -497,7 +497,7 @@
       if (t.dataset.panel === name) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     $$('#view-admin .panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
-    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, settings: () => {} })[name]();
+    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, settings: loadWaReviewsToggle })[name]();
     window.scrollTo(0, 0);
   }
 
@@ -961,7 +961,7 @@
       );
     }
     // Depois do serviço: pedir avaliação no Google por WhatsApp
-    if (b.ended && b.whatsapp && b.whatsapp.review) actions.append(reviewLink(b));
+    if (adm.waReviews && b.ended && b.whatsapp && b.whatsapp.review) actions.append(reviewLink(b));
     if (!b.ended) actions.append(el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => cancelBooking(b) }, 'Apagar'));
     return el('article', { class: `bk${isNew ? ' bk-new' : ''}${b.ended ? ' bk-done' : ''}` },
       el('div', { class: 'bk-time' }, b.time, el('small', {}, `até ${b.endTime}`), el('small', {}, `${b.durationMin} min`)),
@@ -997,12 +997,38 @@
     setTimeout(() => { loadReviewRequests(); loadAgenda({ silent: true }); }, kind === 'whatsapp' ? 800 : 0);
   }
 
+  /** Interruptor "Pedir avaliações por WhatsApp" nas Definições. */
+  async function loadWaReviewsToggle() {
+    const input = $('#wa-reviews-toggle');
+    try {
+      const { enabled } = await api('/api/admin/review-requests');
+      input.checked = Boolean(enabled);
+      adm.waReviews = Boolean(enabled);
+    } catch { /* mantém o estado atual */ }
+  }
+
+  async function toggleWaReviews() {
+    const input = $('#wa-reviews-toggle');
+    input.disabled = true;
+    try {
+      const { enabled } = await api('/api/admin/settings/whatsapp-reviews', { method: 'PUT', body: { enabled: input.checked } });
+      adm.waReviews = enabled;
+      toast(enabled ? 'Pedidos de avaliação por WhatsApp ativados.' : 'Pedidos de avaliação por WhatsApp desativados.');
+    } catch (e) {
+      input.checked = !input.checked;
+      toast(e.message, true);
+    } finally { input.disabled = false; }
+  }
+
   /** Lista "Por pedir avaliação" no topo da Agenda (clientes atendidos nos últimos 7 dias). */
   async function loadReviewRequests() {
     const card = $('#review-card');
     try {
-      const { configured, pending } = await api('/api/admin/review-requests');
+      const { enabled, configured, pending } = await api('/api/admin/review-requests');
       const list = $('#review-list');
+      // Se a opção mudou (ex.: noutro telemóvel), redesenha a agenda para mostrar/esconder os botões
+      if (Boolean(enabled) !== adm.waReviews) { adm.waReviews = Boolean(enabled); loadAgenda({ silent: true }); }
+      if (!enabled) { card.hidden = true; return; }
       if (!configured) {
         card.hidden = false;
         $('#review-count').textContent = '';
@@ -1380,6 +1406,7 @@
     $('#service-new').addEventListener('submit', submitNewService);
     $('#hours-form').addEventListener('submit', submitHours);
     $('#settings-form').addEventListener('submit', submitSettings);
+    $('#wa-reviews-toggle').addEventListener('change', toggleWaReviews);
     $('#password-form').addEventListener('submit', submitPassword);
     $('#pw-show').addEventListener('change', (ev) => togglePasswordVisibility(ev.currentTarget.checked));
     $('#logout-others').addEventListener('click', logoutOthers);

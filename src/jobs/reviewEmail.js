@@ -13,6 +13,7 @@ const { config } = require('../config');
 const clock = require('../lib/clock');
 const email = require('../notifiers/email');
 const { logNotification } = require('../notifiers/log');
+const bookings = require('../services/bookings');
 
 const HOUR = 3600e3;
 
@@ -73,7 +74,7 @@ let running = false;
  * @returns {Promise<{sent:number, failed:number, skippedLate:number, skippedOptout:number, pendingNoUrl?:boolean}>}
  */
 async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail, cfg = config, maxAttempts = 3, batchSize = 50 } = {}) {
-  const stats = { sent: 0, failed: 0, skippedLate: 0, skippedOptout: 0 };
+  const stats = { sent: 0, failed: 0, skippedLate: 0, skippedOptout: 0, skippedAlreadyAsked: 0 };
   if (running) return { ...stats, alreadyRunning: true };
   running = true;
   try {
@@ -85,6 +86,9 @@ async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail
        WHERE review_email_sent = 0 AND end_at < ?`, tooLate)).changes;
 
     if (!cfg.googleReviewUrl) return { ...stats, pendingNoUrl: true };
+    // Em produção sem Resend configurado não "gasta" os pedidos (no modo consola ficavam dados como enviados):
+    // ficam pendentes até haver email e, entretanto, continuam na lista para pedir por WhatsApp.
+    if (cfg.isProduction && sendEmail === email.sendEmail && !email.isConfigured()) return { ...stats, pendingNoEmail: true };
 
     // 2) Candidatos
     const candidates = await db.all(`SELECT * FROM bookings
@@ -103,6 +107,12 @@ async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail
       if (await isOptedOut(b.customer_email)) {
         await db.run("UPDATE bookings SET review_email_sent = -1, review_email_status = 'optout' WHERE id = ? AND review_email_sent = 0", b.id);
         stats.skippedOptout++;
+        continue;
+      }
+      // Só se pede avaliação uma vez a cada cliente (no Google cada pessoa só avalia uma vez)
+      if (await bookings.alreadyAskedForReview(db, b.id)) {
+        await db.run("UPDATE bookings SET review_email_sent = -1, review_email_status = 'already_asked' WHERE id = ? AND review_email_sent = 0", b.id);
+        stats.skippedAlreadyAsked++;
         continue;
       }
       if ((await claim(b.id)).changes !== 1) continue; // outro processo já a reservou
@@ -129,7 +139,7 @@ async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail
         stats.failed++;
       }
     }
-    if (stats.sent || stats.failed || stats.skippedLate || stats.skippedOptout) console.log('[review]', JSON.stringify(stats));
+    if (stats.sent || stats.failed || stats.skippedLate || stats.skippedOptout || stats.skippedAlreadyAsked) console.log('[review]', JSON.stringify(stats));
     return stats;
   } finally {
     running = false;
