@@ -49,3 +49,13 @@ test('index.html: etiquetas de bloco equilibradas (cada <div>/<section>/<form> t
     assert.equal(open, close, `<${tag}>: ${open} aberturas e ${close} fechos`);
   }
 });
+
+test('página do barbeiro: a parte dos clientes começa escondida e o logótipo fica na área do barbeiro', () => {
+  const { buildAdminHtml } = require('../src/lib/pages');
+  const admin = buildAdminHtml({ adminPath: '/barbeiro' });
+  assert.match(admin, /<section id="view-book"[^>]*\shidden>/);
+  assert.match(admin, /<a class="brand" href="\/barbeiro">/);
+  assert.match(admin, /name="barber-page"/);
+  // A página pública não muda
+  assert.doesNotMatch(html, /<section id="view-book"[^>]*\shidden>/);
+});

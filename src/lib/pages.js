@@ -33,6 +33,10 @@ function helmetOptions(cfg = config) {
 function buildAdminHtml(cfg = config) {
   return fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
     .replace('<link rel="manifest" href="/manifest.webmanifest">', `<link rel="manifest" href="${cfg.adminPath}/manifest.webmanifest">`)
+    // A parte dos clientes começa escondida: assim não aparece por instantes antes de abrir a Gestão
+    .replace('<section id="view-book" class="wrap view" aria-label="Marcação">', '<section id="view-book" class="wrap view" aria-label="Marcação" hidden>')
+    // O logótipo no topo leva à própria área do barbeiro (e não à página dos clientes)
+    .replace('<a class="brand" href="/">', `<a class="brand" href="${cfg.adminPath}">`)
     .replace('<meta name="description"', '<meta name="robots" content="noindex, nofollow">\n  <meta name="barber-page" content="1">\n  <meta name="description"');
 }
 

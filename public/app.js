@@ -480,6 +480,12 @@
   }
 
   let currentPanel = 'agenda';
+  // Separador onde estava antes de atualizar a página pelo logótipo
+  try {
+    const saved = sessionStorage.getItem('bb_panel');
+    sessionStorage.removeItem('bb_panel');
+    if (saved && /^[a-z]+$/.test(saved) && document.getElementById(`panel-${saved}`)) currentPanel = saved;
+  } catch { /* ignorar */ }
   // Secções que vivem dentro das Definições (roda dentada no topo)
   const SETTINGS_PANELS = ['settings', 'services', 'hours', 'notifications', 'account'];
   const PANEL_TITLES = { settings: 'Definições', services: 'Serviços', hours: 'Horário e regras', notifications: 'Notificações', account: 'Conta e segurança' };
@@ -1363,7 +1369,15 @@
       showPanel(currentPanel === 'settings' ? 'agenda' : 'settings');
     });
     $('#settings-btn').addEventListener('click', () => showPanel(currentPanel === 'settings' ? 'agenda' : 'settings'));
-    $$('.settings-item').forEach((b) => b.addEventListener('click', () => showPanel(b.dataset.open)));
+    $$('.settings-item[data-open]').forEach((b) => b.addEventListener('click', () => showPanel(b.dataset.open)));
+    // Na área do barbeiro, tocar no logótipo atualiza a página e volta ao mesmo separador
+    if (IS_BARBER_PAGE) {
+      $('.brand').addEventListener('click', (ev) => {
+        ev.preventDefault();
+        try { sessionStorage.setItem('bb_panel', currentPanel); } catch { /* sem armazenamento: abre na Agenda */ }
+        location.reload();
+      });
+    }
     $('#client-form').addEventListener('submit', submitClient);
     $('#cal-prev').addEventListener('click', () => shiftMonth(-1));
     $('#cal-next').addEventListener('click', () => shiftMonth(1));
