@@ -147,3 +147,16 @@ test('só se pede avaliação uma vez a cada cliente (mesmo email ou mesmo telem
     assert.equal((await db.get('SELECT review_email_status FROM bookings WHERE id = ?', b.id)).review_email_status, 'already_asked');
   }
 });
+
+test('email pessoal: assinado pelo barbeiro, respostas para o email da barbearia, sem cabeçalhos de lista', async () => {
+  const { db } = await setup();
+  const mail = mockMailer();
+  await run(db, at('2026-10-16', '18:30'), mail, { cfg: { ...CFG, barberName: 'Rui', replyTo: 'loja@example.com' } });
+  const [m] = mail.sent;
+  assert.equal(m.replyTo, 'loja@example.com');
+  assert.equal(m.headers, undefined, 'sem List-Unsubscribe (o Gmail põe esses emails em Promoções)');
+  assert.match(m.text, /Até à próxima,\nRui, A Loja d'Ele/);
+  assert.match(m.html, /<a href="https:\/\/search\.google\.com\/local\/writereview\?placeid=TESTE">avaliação no Google<\/a>/);
+  assert.doesNotMatch(m.html, /<img|<table/, 'sem imagens nem layout de newsletter');
+  assert.match(m.subject, /^Obrigado pela visita, João$/);
+});

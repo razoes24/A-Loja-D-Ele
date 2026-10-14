@@ -28,6 +28,10 @@ const config = {
   sessionSecret: process.env.SESSION_SECRET || '',
   sessionHours: int('SESSION_HOURS', 12),
   shopName: process.env.BARBERSHOP_NAME || 'A Barbearia',
+  // Primeiro nome do barbeiro: assina os emails de avaliação e aparece no remetente (opcional)
+  barberName: (process.env.BARBER_NAME || '').trim().slice(0, 40),
+  // Para onde vão as respostas dos clientes aos emails (ex.: o Gmail da barbearia), opcional
+  replyTo: /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test((process.env.REPLY_TO || '').trim()) ? process.env.REPLY_TO.trim() : '',
   // Contacto mostrado na política de privacidade (email ou telefone da barbearia), opcional
   shopContact: (process.env.BARBERSHOP_CONTACT || '').trim().slice(0, 120),
   // Morada da barbearia (usada no evento de calendário), opcional

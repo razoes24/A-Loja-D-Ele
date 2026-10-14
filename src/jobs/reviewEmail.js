@@ -21,48 +21,39 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function buildReviewEmail({ name, shopName, reviewUrl, optoutUrl, logoUrl }) {
+/**
+ * Email curto e pessoal, como se fosse escrito à mão (sem logótipo nem botões grandes): assim o Gmail
+ * tende a pô-lo na caixa Principal em vez de "Promoções". signer = nome de quem assina (opcional).
+ */
+function buildReviewEmail({ name, shopName, reviewUrl, optoutUrl, signer = '' }) {
   const first = String(name).split(' ')[0];
-  const subject = `Obrigado pela visita, ${first}! Pode deixar-nos a sua opinião?`;
+  const sign = signer ? `${signer}, ${shopName}` : shopName;
+  const subject = `Obrigado pela visita, ${first}`;
   const text = [
     `Olá ${first},`,
     '',
-    `Obrigado por ter passado pela ${shopName}. Esperamos que tenha gostado do resultado!`,
-    'Se tiver um minuto, uma avaliação no Google ajuda-nos imenso a chegar a mais pessoas:',
+    `Obrigado por ter vindo à ${shopName}. Espero que tenha gostado do resultado!`,
     '',
+    'Se tiver um minuto, deixar uma avaliação no Google ajuda-nos muito:',
     reviewUrl,
     '',
-    'Até à próxima!',
-    shopName,
+    'Até à próxima,',
+    sign,
     '',
-    '---',
-    `Não quer receber mais pedidos de avaliação? ${optoutUrl}`,
+    '--',
+    `Não quer receber mais emails destes? ${optoutUrl}`,
   ].join('\n');
 
   const e = escapeHtml;
+  const p = 'margin:0 0 14px;';
   const html = `<!doctype html>
 <html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(subject)}</title></head>
-<body style="margin:0;padding:0;background:#f3eedf;font-family:Arial,Helvetica,sans-serif;color:#13261a;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3eedf;padding:24px 12px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;overflow:hidden;">
-        <tr><td align="center" style="background:#002102;padding:18px 28px;color:#c9a862;font-family:Georgia,'Times New Roman',serif;font-size:22px;letter-spacing:2px;text-transform:uppercase;">${logoUrl ? `<img src="${e(logoUrl)}" width="240" alt="${e(shopName)}" style="display:block;width:240px;max-width:100%;height:auto;border:0;">` : e(shopName)}</td></tr>
-        <tr><td style="padding:28px;">
-          <p style="font-size:18px;margin:0 0 14px;">Olá ${e(first)},</p>
-          <p style="font-size:16px;line-height:1.55;margin:0 0 14px;">Obrigado por ter passado pela <strong>${e(shopName)}</strong>. Esperamos que tenha gostado do resultado!</p>
-          <p style="font-size:16px;line-height:1.55;margin:0 0 26px;">Se tiver um minuto, uma avaliação no Google ajuda-nos imenso a chegar a mais pessoas.</p>
-          <table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center">
-            <a href="${e(reviewUrl)}" style="display:inline-block;background:#c9a862;color:#002102;text-decoration:none;font-weight:bold;font-size:18px;padding:16px 30px;border-radius:999px;">Deixar avaliação no Google ★</a>
-          </td></tr></table>
-          <p style="font-size:16px;line-height:1.55;margin:26px 0 0;">Até à próxima!<br>${e(shopName)}</p>
-        </td></tr>
-        <tr><td style="padding:16px 28px;border-top:1px solid #eee;font-size:12px;color:#7a716a;line-height:1.5;">
-          Recebeu este email porque fez uma marcação connosco.
-          <a href="${e(optoutUrl)}" style="color:#7a716a;">Não quero receber mais pedidos de avaliação</a>.
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
+<body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222;">
+<p style="${p}">Olá ${e(first)},</p>
+<p style="${p}">Obrigado por ter vindo à ${e(shopName)}. Espero que tenha gostado do resultado!</p>
+<p style="${p}">Se tiver um minuto, deixar uma <a href="${e(reviewUrl)}">avaliação no Google</a> ajuda-nos muito.</p>
+<p style="${p}">Até à próxima,<br>${e(sign)}</p>
+<p style="margin:24px 0 0;font-size:12px;color:#888;">Não quer receber mais emails destes? <a href="${e(optoutUrl)}" style="color:#888;">Clique aqui</a>.</p>
 </body></html>`;
   return { subject, html, text };
 }
@@ -118,13 +109,11 @@ async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail
       if ((await claim(b.id)).changes !== 1) continue; // outro processo já a reservou
 
       const optoutUrl = `${cfg.baseUrl}/optout?token=${encodeURIComponent(b.optout_token || '')}`;
-      const logoUrl = cfg.baseUrl.startsWith('https://') ? `${cfg.baseUrl}/img/logo-recortado.png` : null; // imagens de localhost não carregam no email
-      const msg = buildReviewEmail({ name: b.customer_name, shopName: cfg.shopName, reviewUrl: cfg.googleReviewUrl, optoutUrl, logoUrl });
+      const msg = buildReviewEmail({ name: b.customer_name, shopName: cfg.shopName, reviewUrl: cfg.googleReviewUrl, optoutUrl, signer: cfg.barberName });
       try {
-        const r = await sendEmail({
-          to: b.customer_email, ...msg,
-          headers: { 'List-Unsubscribe': `<${optoutUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
-        });
+        // Sem cabeçalhos de "lista de envio" (o Gmail trata-os como publicidade); o link para deixar de
+        // receber está no fim do email. As respostas do cliente vão para o email da barbearia (REPLY_TO).
+        const r = await sendEmail({ to: b.customer_email, ...msg, replyTo: cfg.replyTo || undefined });
         await db.run("UPDATE bookings SET review_email_sent = 1, review_email_sent_at = ?, review_email_status = 'sent' WHERE id = ?",
           now.toISOString(), b.id);
         await logNotification(db, { channel: 'email', kind: 'review_request', bookingId: b.id, recipient: b.customer_email, status: r && r.status === 'console' ? 'console' : 'sent' });
