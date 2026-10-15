@@ -1243,11 +1243,11 @@
     try {
       const services = await ensureAdminServices();
       box.replaceChildren();
-      for (const s of services) box.append(serviceForm(s));
+      services.forEach((s, i) => box.append(serviceForm(s, i, services)));
     } catch (e) { box.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
   }
 
-  function serviceForm(s) {
+  function serviceForm(s, index, all) {
     const id = `sv${s.id}`;
     const err = el('p', { class: 'form-error', role: 'alert' });
     const form = el('form', { class: `form card svc-row${s.active ? '' : ' inactive'}`, novalidate: true },
@@ -1258,6 +1258,11 @@
       el('div', { class: 'row-actions' },
         el('label', { class: 'check-inline' }, el('input', { type: 'checkbox', name: 'active', checked: s.active }), 'Ativo (visível para clientes)'),
         el('button', { type: 'submit', class: 'btn btn-small btn-primary' }, 'Guardar')),
+      el('div', { class: 'row-actions svc-tools' },
+        el('div', { class: 'svc-move' },
+          el('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Subir ${s.name}`, title: 'Subir', disabled: index === 0, onclick: () => moveService(all, index, -1) }, '↑'),
+          el('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Descer ${s.name}`, title: 'Descer', disabled: index === all.length - 1, onclick: () => moveService(all, index, 1) }, '↓')),
+        el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => removeService(s) }, 'Apagar')),
       err);
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -1271,6 +1276,34 @@
       } catch (e) { err.textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message; }
     });
     return form;
+  }
+
+  /** Troca o serviço com o de cima/baixo e grava a nova ordem (a mesma que os clientes veem). */
+  async function moveService(all, index, delta) {
+    const ids = all.map((x) => x.id);
+    const j = index + delta;
+    if (j < 0 || j >= ids.length) return;
+    [ids[index], ids[j]] = [ids[j], ids[index]];
+    try {
+      await api('/api/admin/services/order', { method: 'PUT', body: { ids } });
+      await loadServicesAdmin();
+      loadServices();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function removeService(s) {
+    const ok = await askConfirm({
+      title: 'Apagar este serviço?',
+      text: `${s.name} deixa de aparecer aos clientes e na gestão. As marcações já feitas com este serviço não são afetadas.`,
+      ok: 'Apagar',
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/admin/services/${s.id}`, { method: 'DELETE' });
+      toast('Serviço apagado.');
+      await loadServicesAdmin();
+      loadServices();
+    } catch (e) { toast(e.message, true); }
   }
 
   async function submitNewService(ev) {

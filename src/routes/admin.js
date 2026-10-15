@@ -155,6 +155,13 @@ router.get('/services', async (req, res) => {
 router.post('/services', async (req, res) => {
   res.status(201).json({ service: await admin.createService(req.app.locals.db, req.body) });
 });
+// Tem de vir antes de /services/:id
+router.put('/services/order', async (req, res) => {
+  res.json({ services: await admin.reorderServices(req.app.locals.db, (req.body || {}).ids) });
+});
+router.delete('/services/:id', async (req, res) => {
+  res.json(await admin.deleteService(req.app.locals.db, idParam(req)));
+});
 router.put('/services/:id', async (req, res) => {
   res.json({ service: await admin.updateService(req.app.locals.db, idParam(req), req.body) });
 });

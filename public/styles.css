@@ -320,6 +320,10 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .svc-row .grid-3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
 .svc-row .row-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .svc-row.inactive { opacity: .65; }
+.svc-tools { border-top: 1px solid var(--line); padding-top: 10px; }
+.svc-move { display: flex; gap: 8px; }
+.icon-btn.small { width: 38px; height: 38px; font-size: 1.1rem; }
+.icon-btn:disabled { opacity: .35; cursor: default; }
 .check-inline { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; }
 
 .hours-rows { display: grid; gap: 10px; }

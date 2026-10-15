@@ -15,7 +15,8 @@ function presentService(s) {
 }
 
 async function listServices(db, { includeInactive = false } = {}) {
-  const rows = await db.all(`SELECT * FROM services ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY active DESC, sort_order, id`);
+  // Na gestão aparecem pela ordem escolhida pelo barbeiro (também os desativados); os apagados nunca
+  const rows = await db.all(`SELECT * FROM services WHERE deleted = 0 ${includeInactive ? '' : 'AND active = 1'} ORDER BY sort_order, id`);
   return rows.map(presentService);
 }
 
@@ -49,10 +50,38 @@ async function createService(db, body) {
 // Alterar um serviço não mexe nas marcações já feitas (guardam nome, duração e preço próprios).
 async function updateService(db, id, body) {
   const s = validateService(body);
-  const r = await db.run('UPDATE services SET name = ?, duration_min = ?, price_cents = ?, active = ? WHERE id = ?',
+  const r = await db.run('UPDATE services SET name = ?, duration_min = ?, price_cents = ?, active = ? WHERE id = ? AND deleted = 0',
     s.name, s.duration, s.price, s.active, id);
   if (!r.changes) throw new HttpError(404, 'Serviço não encontrado.');
   return presentService(await db.get('SELECT * FROM services WHERE id = ?', id));
+}
+
+/**
+ * Apagar um serviço. Se já houver marcações com ele (histórico), fica só escondido para sempre
+ * (as marcações guardam o próprio nome, duração e preço); senão é apagado de vez.
+ */
+async function deleteService(db, id) {
+  return db.tx(async (t) => {
+    const s = await t.get('SELECT id FROM services WHERE id = ? AND deleted = 0', id);
+    if (!s) throw new HttpError(404, 'Serviço não encontrado.');
+    const used = await t.get('SELECT 1 AS x FROM bookings WHERE service_id = ? LIMIT 1', id);
+    if (used) await t.run('UPDATE services SET deleted = 1, active = 0 WHERE id = ?', id);
+    else await t.run('DELETE FROM services WHERE id = ?', id);
+    return { ok: true };
+  });
+}
+
+/** Nova ordem dos serviços (a mesma que os clientes veem): lista com todos os ids, pela ordem desejada. */
+async function reorderServices(db, ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200) throw new HttpError(400, 'Ordem inválida.');
+  const wanted = ids.map((x) => toInt(x));
+  const current = (await db.all('SELECT id FROM services WHERE deleted = 0')).map((r) => r.id);
+  const same = wanted.length === current.length && new Set(wanted).size === wanted.length && wanted.every((x) => current.includes(x));
+  if (!same) throw new HttpError(400, 'A lista de serviços mudou entretanto. Recarregue a página e tente de novo.');
+  await db.tx(async (t) => {
+    for (let i = 0; i < wanted.length; i++) await t.run('UPDATE services SET sort_order = ? WHERE id = ?', i, wanted[i]);
+  });
+  return listServices(db, { includeInactive: true });
 }
 
 /* ---------- Horário semanal ---------- */
@@ -201,7 +230,7 @@ async function setWhatsappReviews(db, enabled) {
 
 module.exports = {
   getWhatsappReviews, setWhatsappReviews,
-  listServices, createService, updateService, parsePriceToCents,
+  listServices, createService, updateService, deleteService, reorderServices, parsePriceToCents,
   listWorkingHours, updateWorkingHours,
   createBlock, listBlocks, deleteBlock,
   updateSettings,

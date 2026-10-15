@@ -149,6 +149,8 @@ async function migrate(db) {
     await db.run('ALTER TABLE bookings ADD COLUMN public_token TEXT');
     await db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_public_token ON bookings (public_token)');
   }
+  const svcCols = new Set((await db.all('PRAGMA table_info(services)')).map((c) => c.name));
+  if (!svcCols.has('deleted')) await db.run('ALTER TABLE services ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
     await db.run('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)', k, v);
   }

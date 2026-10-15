@@ -137,3 +137,42 @@ test('regras e bloqueios: intervalo entre horas e dias bloqueados', async () => 
   assert.equal((await admin(`/api/admin/blocks/${blocks[0].id}`, { method: 'DELETE' })).status, 200);
   assert.ok((await slots(sid)).length > 0);
 });
+
+test('serviços: reordenar muda a ordem que os clientes veem', async () => {
+  const before = (await (await admin('/api/admin/services')).json()).services.map((s) => s.id);
+  const reversed = [...before].reverse();
+  const r = await admin('/api/admin/services/order', { method: 'PUT', body: { ids: reversed } });
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).services.map((s) => s.id), reversed);
+  const pub = (await json('/api/services')).services.map((s) => s.id);
+  assert.deepEqual(pub, reversed.filter((id) => pub.includes(id)), 'clientes veem a mesma ordem');
+  // Lista incompleta ou com ids estranhos é recusada
+  assert.equal((await admin('/api/admin/services/order', { method: 'PUT', body: { ids: reversed.slice(1) } })).status, 400);
+  assert.equal((await admin('/api/admin/services/order', { method: 'PUT', body: { ids: [...reversed.slice(1), 99999] } })).status, 400);
+  assert.equal((await req('/api/admin/services/order', { method: 'PUT', body: { ids: before } })).status, 401);
+});
+
+test('serviços: apagar (sem marcações apaga de vez; com marcações fica escondido e o histórico mantém-se)', async () => {
+  // Sem marcações
+  const { service: novo } = await (await admin('/api/admin/services', { method: 'POST', body: { name: 'Para apagar', durationMin: 15, price: '5' } })).json();
+  assert.equal((await admin(`/api/admin/services/${novo.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await (await admin('/api/admin/services')).json()).services.some((s) => s.id === novo.id), false);
+  assert.equal((await admin(`/api/admin/services/${novo.id}`, { method: 'DELETE' })).status, 404);
+
+  // Com marcações: desaparece de todo o lado, mas a marcação continua na agenda com o nome e preço
+  const { service: usado } = await (await admin('/api/admin/services', { method: 'POST', body: { name: 'Serviço antigo', durationMin: 30, price: '15' } })).json();
+  const b = await book(usado.id, '16:00', 9);
+  assert.equal(b.status, 201);
+  const bookingId = (await b.json()).booking.id;
+  assert.equal((await admin(`/api/admin/services/${usado.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await json('/api/services')).services.some((s) => s.id === usado.id), false);
+  assert.equal((await (await admin('/api/admin/services')).json()).services.some((s) => s.id === usado.id), false);
+  assert.ok((await book(usado.id, '17:00', 10)).status >= 400, 'já não aceita marcações');
+  const agenda = (await (await admin(`/api/admin/bookings?from=${FRIDAY}&to=${FRIDAY}`)).json()).bookings;
+  const kept = agenda.find((x) => x.id === bookingId);
+  assert.equal(kept.serviceName, 'Serviço antigo');
+  assert.equal(kept.priceCents, 1500);
+  // Editar um serviço apagado não é possível
+  assert.equal((await admin(`/api/admin/services/${usado.id}`, { method: 'PUT', body: { name: 'X y', durationMin: 30, price: '1' } })).status, 404);
+  assert.equal((await req(`/api/admin/services/${usado.id}`, { method: 'DELETE' })).status, 401);
+});
