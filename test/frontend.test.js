@@ -56,6 +56,9 @@ test('página do barbeiro: a parte dos clientes começa escondida e o logótipo 
   assert.match(admin, /<section id="view-book"[^>]*\shidden>/);
   assert.match(admin, /<a class="brand" href="\/barbeiro">/);
   assert.match(admin, /name="barber-page"/);
+  assert.doesNotMatch(admin, /Os seus dados servem apenas/, 'sem a frase dos dados na área do barbeiro');
+  assert.match(admin, /Desenvolvido por/);
+  assert.match(html, /Os seus dados servem apenas/, 'a página dos clientes mantém a frase');
   // A página pública não muda
   assert.doesNotMatch(html, /<section id="view-book"[^>]*\shidden>/);
 });

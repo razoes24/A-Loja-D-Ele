@@ -35,6 +35,8 @@ function buildAdminHtml(cfg = config) {
     .replace('<link rel="manifest" href="/manifest.webmanifest">', `<link rel="manifest" href="${cfg.adminPath}/manifest.webmanifest">`)
     // A parte dos clientes começa escondida: assim não aparece por instantes antes de abrir a Gestão
     .replace('<section id="view-book" class="wrap view" aria-label="Marcação">', '<section id="view-book" class="wrap view" aria-label="Marcação" hidden>')
+    // A frase sobre os dados é para os clientes; na área do barbeiro fica só o crédito
+    .replace(/\s*<p[^>]*>Os seus dados servem apenas para gerir a marcação\.<\/p>/, '')
     // O logótipo no topo leva à própria área do barbeiro (e não à página dos clientes)
     .replace('<a class="brand" href="/">', `<a class="brand" href="${cfg.adminPath}">`)
     .replace('<meta name="description"', '<meta name="robots" content="noindex, nofollow">\n  <meta name="barber-page" content="1">\n  <meta name="description"');

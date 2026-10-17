@@ -408,6 +408,9 @@
   function setView(view) {
     $('#view-book').hidden = view !== 'book';
     $('#view-admin').hidden = view !== 'admin';
+    // A frase sobre os dados é só para os clientes: escondida enquanto a Gestão está no ecrã
+    const privacy = $('#footer-privacy');
+    if (privacy) privacy.hidden = view === 'admin';
     $$('#main-tabs .tab[data-view]').forEach((t) => {
       if (t.dataset.view === view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
