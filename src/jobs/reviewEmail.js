@@ -14,48 +14,29 @@ const clock = require('../lib/clock');
 const email = require('../notifiers/email');
 const { logNotification } = require('../notifiers/log');
 const bookings = require('../services/bookings');
+const messages = require('../services/messages');
 
 const HOUR = 3600e3;
 
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
 /**
  * Email curto e pessoal, como se fosse escrito à mão (sem logótipo nem botões grandes): assim o Gmail
- * tende a pô-lo na caixa Principal em vez de "Promoções". signer = nome de quem assina (opcional).
+ * tende a pô-lo na caixa Principal em vez de "Promoções". O texto vem do modelo (editável nas
+ * Definições → Emails aos clientes); sem modelo usa o texto padrão.
  */
-function buildReviewEmail({ name, shopName, reviewUrl, optoutUrl, signer = '' }) {
-  const first = String(name).split(' ')[0];
-  const sign = signer ? `${signer}, ${shopName}` : shopName;
-  const subject = `Obrigado pela visita, ${first}`;
-  const text = [
-    `Olá ${first},`,
-    '',
-    `Obrigado por ter vindo à ${shopName}. Espero que tenha gostado do resultado!`,
-    '',
-    'Se tiver um minuto, deixar uma avaliação no Google ajuda-nos muito:',
-    reviewUrl,
-    '',
-    'Até à próxima,',
-    sign,
-    '',
-    '--',
-    `Não quer receber mais emails destes? ${optoutUrl}`,
-  ].join('\n');
-
-  const e = escapeHtml;
-  const p = 'margin:0 0 14px;';
-  const html = `<!doctype html>
-<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(subject)}</title></head>
-<body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222;">
-<p style="${p}">Olá ${e(first)},</p>
-<p style="${p}">Obrigado por ter vindo à ${e(shopName)}. Espero que tenha gostado do resultado!</p>
-<p style="${p}">Se tiver um minuto, deixar uma <a href="${e(reviewUrl)}">avaliação no Google</a> ajuda-nos muito.</p>
-<p style="${p}">Até à próxima,<br>${e(sign)}</p>
-<p style="margin:24px 0 0;font-size:12px;color:#888;">Não quer receber mais emails destes? <a href="${e(optoutUrl)}" style="color:#888;">Clique aqui</a>.</p>
-</body></html>`;
-  return { subject, html, text };
+function buildReviewEmail({ name, shopName, reviewUrl, optoutUrl, signer = '', template = null, vars = null }) {
+  const full = String(name).trim();
+  const v = {
+    ...(vars || {}),
+    nome: full.split(/\s+/)[0] || full, nome_completo: full, loja: shopName,
+    assinatura: signer ? `${signer}, ${shopName}` : shopName, link_avaliacao: reviewUrl,
+  };
+  const tpl = template || { subject: messages.KINDS.review.subject, body: messages.KINDS.review.body };
+  return messages.render(tpl, v, {
+    footer: {
+      text: `Não quer receber mais emails destes? ${optoutUrl}`,
+      html: `Não quer receber mais emails destes? <a href="${messages.escapeHtml(optoutUrl)}" style="color:#888;">Clique aqui</a>.`,
+    },
+  });
 }
 
 let running = false;
@@ -77,6 +58,9 @@ async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail
        WHERE review_email_sent = 0 AND end_at < ?`, tooLate)).changes;
 
     if (!cfg.googleReviewUrl) return { ...stats, pendingNoUrl: true };
+    // Desligado nas Definições: não envia, e os pedidos ficam pendentes (saem se voltar a ligar a tempo)
+    const template = await messages.get(db, 'review');
+    if (!template.enabled) return { ...stats, disabled: true };
     // Em produção sem Resend configurado não "gasta" os pedidos (no modo consola ficavam dados como enviados):
     // ficam pendentes até haver email e, entretanto, continuam na lista para pedir por WhatsApp.
     if (cfg.isProduction && sendEmail === email.sendEmail && !email.isConfigured()) return { ...stats, pendingNoEmail: true };
@@ -109,7 +93,10 @@ async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail
       if ((await claim(b.id)).changes !== 1) continue; // outro processo já a reservou
 
       const optoutUrl = `${cfg.baseUrl}/optout?token=${encodeURIComponent(b.optout_token || '')}`;
-      const msg = buildReviewEmail({ name: b.customer_name, shopName: cfg.shopName, reviewUrl: cfg.googleReviewUrl, optoutUrl, signer: cfg.barberName });
+      const msg = buildReviewEmail({
+        name: b.customer_name, shopName: cfg.shopName, reviewUrl: cfg.googleReviewUrl, optoutUrl, signer: cfg.barberName,
+        template, vars: messages.variablesFor(b, { now, reviewUrl: cfg.googleReviewUrl, cfg }),
+      });
       try {
         // Sem cabeçalhos de "lista de envio" (o Gmail trata-os como publicidade); o link para deixar de
         // receber está no fim do email. As respostas do cliente vão para o email da barbearia (REPLY_TO).

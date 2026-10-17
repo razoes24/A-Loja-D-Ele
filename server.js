@@ -5,6 +5,7 @@ const cron = require('node-cron');
 const { config } = require('./src/config');
 const { createApp } = require('./src/app');
 const { runReviewJob } = require('./src/jobs/reviewEmail');
+const { runReminderJob } = require('./src/jobs/reminderEmail');
 const { bootstrap, maintenance } = require('./src/bootstrap');
 
 (async () => {
@@ -23,7 +24,11 @@ const { bootstrap, maintenance } = require('./src/bootstrap');
   });
 
   // Envia os pedidos de review pendentes (também os que ficaram para trás enquanto o servidor esteve em baixo).
-  const tick = () => runReviewJob({ db }).catch((e) => console.error('[review] Erro no job:', e));
+  // E os lembretes por email antes das marcações.
+  const tick = () => Promise.all([
+    runReviewJob({ db }).catch((e) => console.error('[review] Erro no job:', e)),
+    runReminderJob({ db }).catch((e) => console.error('[lembrete] Erro no job:', e)),
+  ]);
   tick();
   const reviewTask = cron.schedule('* * * * *', tick, { timezone: config.TZ, noOverlap: true });
   const clean = () => maintenance(db).catch((e) => console.error('[limpeza] Erro:', e));

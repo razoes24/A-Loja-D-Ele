@@ -156,7 +156,7 @@ test('email pessoal: assinado pelo barbeiro, respostas para o email da barbearia
   assert.equal(m.replyTo, 'loja@example.com');
   assert.equal(m.headers, undefined, 'sem List-Unsubscribe (o Gmail põe esses emails em Promoções)');
   assert.match(m.text, /Até à próxima,\nRui, A Loja d'Ele/);
-  assert.match(m.html, /<a href="https:\/\/search\.google\.com\/local\/writereview\?placeid=TESTE">avaliação no Google<\/a>/);
+  assert.match(m.html, /<a href="https:\/\/search\.google\.com\/local\/writereview\?placeid=TESTE">Deixar avaliação no Google<\/a>/);
   assert.doesNotMatch(m.html, /<img|<table/, 'sem imagens nem layout de newsletter');
   assert.match(m.subject, /^Obrigado pela visita, João$/);
 });

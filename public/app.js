@@ -18,6 +18,8 @@
       if (v === null || v === undefined || v === false) continue;
       if (k === 'class') node.className = v;
       else if (k === 'dataset') Object.assign(node.dataset, v);
+      // Pelo CSSOM (e não pelo atributo), para respeitar a política de segurança (CSP sem estilos inline)
+      else if (k === 'style') node.style.cssText = v;
       else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
       else if (v === true) node.setAttribute(k, '');
       else node.setAttribute(k, String(v));
@@ -401,7 +403,7 @@
   /* ================================================================
      ÁREA DO BARBEIRO
      ================================================================ */
-  const adm = { waReviews: false, authed: false, range: 'upcoming', anchor: null, services: [], knownIds: null, newIds: new Set() };
+  const adm = { editing: null, waReviews: false, authed: false, range: 'upcoming', anchor: null, services: [], knownIds: null, newIds: new Set() };
 
   function setView(view) {
     $('#view-book').hidden = view !== 'book';
@@ -487,10 +489,11 @@
     if (saved && /^[a-z]+$/.test(saved) && document.getElementById(`panel-${saved}`)) currentPanel = saved;
   } catch { /* ignorar */ }
   // Secções que vivem dentro das Definições (roda dentada no topo)
-  const SETTINGS_PANELS = ['settings', 'services', 'hours', 'notifications', 'account'];
-  const PANEL_TITLES = { settings: 'Definições', services: 'Serviços', hours: 'Horário e regras', notifications: 'Notificações', account: 'Conta e segurança' };
+  const SETTINGS_PANELS = ['settings', 'services', 'hours', 'notifications', 'emails', 'account'];
+  const PANEL_TITLES = { settings: 'Definições', services: 'Serviços', hours: 'Horário e regras', notifications: 'Notificações', emails: 'Emails aos clientes', account: 'Conta e segurança' };
 
   function showPanel(name) {
+    if (name !== 'manual' && adm.editing) endEdit();
     currentPanel = name;
     const inSettings = SETTINGS_PANELS.includes(name);
     $('.subtabs').hidden = inSettings;
@@ -503,7 +506,7 @@
       if (t.dataset.panel === name) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     $$('#view-admin .panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
-    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, settings: loadWaReviewsToggle })[name]();
+    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, emails: loadEmails, settings: loadWaReviewsToggle })[name]();
     window.scrollTo(0, 0);
   }
 
@@ -853,9 +856,25 @@
     // Mantém a altura enquanto carrega, para o ecrã não saltar
     box.style.minHeight = `${box.offsetHeight}px`;
     if (!silent) box.replaceChildren(el('p', { class: 'muted loading' }, 'A carregar agenda…'));
+    // Semana em grelha: guarda onde estava deslizada, para a atualização automática não a mexer
+    const prevWk = box.querySelector('.wk-scroll');
+    const keepScroll = prevWk && prevWk.dataset.from === from ? prevWk.scrollLeft : null;
     try {
       const { bookings } = await api(`/api/admin/bookings?from=${from}&to=${to}`);
       noticeNewBookings(bookings, silent);
+      if (adm.range === 'week' || adm.range === 'day') {
+        const grid = await renderGrid(adm.range === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(from, i)) : [from], bookings);
+        box.replaceChildren(grid);
+        box.style.minHeight = '';
+        const sc = grid.querySelector('.wk-scroll');
+        if (keepScroll !== null) sc.scrollLeft = keepScroll;
+        else if (adm.range === 'week') {
+          // Esta semana: começa já no dia de hoje (no telemóvel só se vê parte da semana)
+          const t = sc.querySelector('.wk-day.today');
+          if (t) sc.scrollLeft = Math.max(0, t.offsetLeft - sc.querySelector('.wk-times').offsetWidth - 2);
+        }
+        return;
+      }
       box.replaceChildren();
       const byDay = {};
       for (const b of bookings) (byDay[b.date] = byDay[b.date] || []).push(b);
@@ -885,6 +904,137 @@
     }
     box.style.minHeight = '';
   }
+
+  /* ---------- Grelha horária (vistas Dia e Semana) ---------- */
+  const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+  const fromMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const WK_PPM = 44 / 30; // píxeis por minuto: cada meia hora tem 44 px
+
+  /** Grelha horária para um ou mais dias (Semana = 7 colunas a deslizar; Dia = 1 coluna à largura toda). */
+  async function renderGrid(days, bookings) {
+    const today = state.config.today;
+    const from = days[0];
+    const single = days.length === 1;
+    let hours = [];
+    let blocks = [];
+    let step = 30;
+    try {
+      const [wh, bl, st] = await Promise.all([api('/api/admin/working-hours'), api('/api/admin/blocks'), api('/api/admin/settings')]);
+      hours = wh.days; blocks = bl.blocks;
+      if (st.settings && st.settings.slotStepMinutes) step = st.settings.slotStepMinutes;
+    } catch { /* sem horário: mostra só as marcações */ }
+    const hourOf = (d) => hours.find((h) => h.weekday === weekday(d));
+    const endOf = (b) => { const s = toMin(b.time), e = toMin(b.endTime); return e > s ? e : s + b.durationMin; };
+
+    // Horas mostradas: da abertura mais cedo ao fecho mais tarde (e qualquer marcação fora disso)
+    let start = 24 * 60;
+    let end = 0;
+    for (const d of days) { const h = hourOf(d); if (h && !h.closed) { start = Math.min(start, toMin(h.open)); end = Math.max(end, toMin(h.close)); } }
+    for (const b of bookings) { start = Math.min(start, toMin(b.time)); end = Math.max(end, endOf(b)); }
+    if (start >= end) { start = 9 * 60; end = 19 * 60; }
+    start = Math.floor(start / 60) * 60;
+    end = Math.min(24 * 60, Math.ceil(end / 60) * 60);
+    const H = (end - start) * WK_PPM;
+    const y = (m) => (m - start) * WK_PPM;
+
+    const grid = el('div', { class: `wk${single ? ' wk-single' : ''}` });
+    grid.append(el('div', { class: 'wk-corner', 'aria-hidden': 'true' }));
+    for (const d of days) {
+      grid.append(el('div', { class: `wk-h${d === today ? ' today' : ''}${d < today ? ' past' : ''}` },
+        el('span', { class: 'wk-wd' }, WEEKDAYS_LONG[weekday(d)].slice(0, 3)), el('span', { class: 'wk-dn' }, parts(d)[2])));
+    }
+    const times = el('div', { class: 'wk-times', style: `height:${H}px`, 'aria-hidden': 'true' });
+    for (let m = start; m < end; m += 60) times.append(el('span', { style: `top:${y(m)}px` }, fromMin(m)));
+    grid.append(times);
+
+    for (const d of days) {
+      const col = el('div', { class: `wk-day${d === today ? ' today' : ''}`, style: `height:${H}px`, 'aria-label': fmtLong(d) });
+      const off = (a, b, label) => {
+        a = Math.max(a, start); b = Math.min(b, end);
+        if (b <= a) return;
+        col.append(el('div', { class: 'wk-off', style: `top:${y(a)}px;height:${(b - a) * WK_PPM}px` }, label ? el('span', {}, label) : null));
+      };
+      const h = hourOf(d);
+      const dayBlock = blocks.find((b) => b.allDay && b.startDate <= d && b.endDate >= d);
+      if (dayBlock) off(start, end, dayBlock.reason || 'Folga');
+      else if (!h || h.closed) off(start, end, 'Fechado');
+      else {
+        off(start, toMin(h.open));
+        off(toMin(h.close), end);
+        if (h.breakStart && h.breakEnd) off(toMin(h.breakStart), toMin(h.breakEnd), 'Pausa');
+        for (const b of blocks.filter((x) => !x.allDay && x.startDate <= d && x.endDate >= d)) {
+          off(b.startDate === d ? toMin(b.startTime) : start, b.endDate === d ? toMin(b.endTime) : end, b.reason || 'Bloqueado');
+        }
+      }
+
+      // Marcações; as que se sobrepõem (forçadas) ficam lado a lado
+      const items = bookings.filter((b) => b.date === d).map((b) => ({ b, s: toMin(b.time), e: endOf(b) })).sort((p, q) => p.s - q.s);
+      let group = [];
+      let groupEnd = -1;
+      const flush = () => {
+        const lanes = [];
+        for (const it of group) {
+          let i = lanes.findIndex((laneEnd) => laneEnd <= it.s);
+          if (i < 0) { i = lanes.length; lanes.push(0); }
+          lanes[i] = it.e; it.lane = i;
+        }
+        for (const it of group) it.n = lanes.length;
+        group = [];
+      };
+      for (const it of items) {
+        if (group.length && it.s >= groupEnd) flush();
+        groupEnd = group.length ? Math.max(groupEnd, it.e) : it.e;
+        group.push(it);
+      }
+      if (group.length) flush();
+      for (const it of items) {
+        const b = it.b;
+        const hpx = (it.e - it.s) * WK_PPM;
+        col.append(el('button', {
+          type: 'button',
+          class: `wk-bk${b.source === 'online' ? ' online' : ''}${b.ended ? ' done' : ''}${adm.newIds.has(b.id) ? ' new' : ''}${hpx < 46 ? ' compact' : ''}`,
+          style: `top:${y(it.s) + 1}px;height:${Math.max(hpx - 2, 24)}px;left:calc(${(it.lane / it.n) * 100}% + 2px);width:calc(${100 / it.n}% - 4px)`,
+          'aria-label': `${b.time} a ${b.endTime}, ${b.customerName}, ${b.serviceName}`,
+          onclick: (ev) => { ev.stopPropagation(); openBookingDialog(b); },
+        }, el('b', {}, b.customerName), el('span', { class: 'wk-t' }, `${b.time}–${b.endTime}${single && hpx < 66 ? ` · ${b.serviceName}` : ''}`),
+          hpx >= 66 ? el('span', { class: 'wk-s' }, single ? `${b.serviceName} · ${b.priceLabel}` : b.serviceName) : null));
+      }
+
+      if (d === today) {
+        const now = new Date();
+        const nm = now.getHours() * 60 + now.getMinutes();
+        if (nm >= start && nm <= end) col.append(el('div', { class: 'wk-now', style: `top:${y(nm)}px`, 'aria-hidden': 'true' }));
+      }
+      // Tocar num espaço livre: nova marcação já com o dia e a hora, arredondada ao intervalo das marcações
+      // (o mesmo que o barbeiro escolheu em Horário e regras, ex.: de 30 em 30 minutos)
+      col.addEventListener('click', (ev) => {
+        if (ev.target !== col) return;
+        const r = col.getBoundingClientRect();
+        const m = start + Math.floor((ev.clientY - r.top) / WK_PPM / step) * step;
+        adm.prefill = { date: d, time: fromMin(Math.min(Math.max(m, start), end - step)) };
+        showPanel('manual');
+      });
+      grid.append(col);
+    }
+
+    const scroller = el('div', { class: 'wk-scroll', dataset: { from } }, grid);
+    return el('div', { class: `wk-outer${single ? ' wk-outer-single' : ''}` }, scroller,
+      el('p', { class: 'wk-legend muted small' },
+        el('span', {}, el('i', { class: 'lg-online' }), 'online'),
+        el('span', {}, el('i', { class: 'lg-manual' }), 'manual'),
+        el('span', {}, el('i', { class: 'lg-off' }), 'fechado / pausa / bloqueio'),
+        el('span', { class: 'wk-hint' }, 'Toque num espaço livre para marcar')));
+  }
+
+  /** Detalhe de uma marcação (a partir da grelha), com WhatsApp, Editar e Apagar. */
+  function openBookingDialog(b) {
+    const dlg = $('#bk-dialog');
+    $('#bk-dialog-body').replaceChildren(
+      el('p', { class: 'bk-dialog-date' }, `${fmtLong(b.date)}${b.date === state.config.today ? ' (hoje)' : ''}`),
+      bookingCard(b, adm.newIds.has(b.id)));
+    if (!dlg.open) dlg.showModal();
+  }
+  function closeBookingDialog() { const dlg = $('#bk-dialog'); if (dlg && dlg.open) dlg.close(); }
 
   /** Vista de mês: calendário com o número de marcações por dia. Tocar num dia abre a vista "Dia". */
   async function renderMonth(first, byDay) {
@@ -968,6 +1118,7 @@
     }
     // Depois do serviço: pedir avaliação no Google por WhatsApp
     if (adm.waReviews && b.ended && b.whatsapp && b.whatsapp.review) actions.append(reviewLink(b));
+    actions.append(el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => startEdit(b) }, 'Editar'));
     if (!b.ended) actions.append(el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => cancelBooking(b) }, 'Apagar'));
     return el('article', { class: `bk${isNew ? ' bk-new' : ''}${b.ended ? ' bk-done' : ''}` },
       el('div', { class: 'bk-time' }, b.time, el('small', {}, `até ${b.endTime}`), el('small', {}, `${b.durationMin} min`)),
@@ -1081,6 +1232,7 @@
     if (!ok) return;
     try {
       await api(`/api/admin/bookings/${b.id}`, { method: 'DELETE' });
+      closeBookingDialog();
       toast('Marcação apagada.');
       loadAgenda();
     } catch (e) { toast(e.message, true); }
@@ -1126,8 +1278,55 @@
       sel.replaceChildren(...services.map((s) => el('option', { value: s.id }, `${s.name} (${s.durationMin} min · ${s.priceLabel})`)));
       if (prev && services.some((s) => String(s.id) === prev)) sel.value = prev;
     } catch (e) { toast(e.message, true); }
-    if (!$('#m-date').value) $('#m-date').value = state.config.today;
+    if (adm.editing) fillEditForm(adm.editing);
+    else if (adm.prefill) { $('#m-date').value = adm.prefill.date; $('#m-time').value = adm.prefill.time; }
+    else if (!$('#m-date').value) $('#m-date').value = state.config.today;
+    adm.prefill = null;
+    applyManualMode();
     loadManualSlots();
+  }
+
+  /* ---------- Editar marcação (usa o formulário da marcação manual) ---------- */
+  function startEdit(b) {
+    closeBookingDialog();
+    adm.editing = b;
+    showPanel('manual');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function fillEditForm(b) {
+    const f = $('#manual-form').elements;
+    const sel = $('#m-service');
+    // Serviço que entretanto foi desativado ou apagado: continua disponível para esta marcação
+    if (![...sel.options].some((o) => Number(o.value) === b.serviceId)) {
+      sel.prepend(el('option', { value: b.serviceId }, `${b.serviceName} (${b.durationMin} min · ${b.priceLabel})`));
+    }
+    sel.value = String(b.serviceId);
+    f.date.value = b.date;
+    f.time.value = b.time;
+    f.name.value = b.customerName || '';
+    f.phone.value = b.customerPhone || '';
+    f.email.value = b.customerEmail || '';
+    f.notes.value = b.notes || '';
+  }
+
+  function applyManualMode() {
+    const editing = !!adm.editing;
+    $('#manual-title').textContent = editing ? 'Editar marcação' : 'Nova marcação manual';
+    $('#manual-hint').textContent = editing
+      ? 'Mude o que precisar e guarde. Se mudar o dia, a hora ou o serviço e o cliente tiver email, recebe a confirmação atualizada.'
+      : 'Para clientes que ligam ou aparecem na loja. Só o nome é obrigatório.';
+    $('#manual-submit').textContent = editing ? 'Guardar alterações' : 'Guardar marcação';
+    $('#manual-cancel').hidden = !editing;
+  }
+
+  function endEdit() {
+    if (!adm.editing) return;
+    adm.editing = null;
+    const f = $('#manual-form').elements;
+    ['name', 'phone', 'email', 'notes', 'time'].forEach((k) => { f[k].value = ''; });
+    $('#manual-error').textContent = '';
+    applyManualMode();
   }
 
   async function loadManualSlots() {
@@ -1163,7 +1362,15 @@
       serviceId: Number(f.serviceId.value), date: f.date.value, time: f.time.value.slice(0, 5),
       name: f.name.value, phone: f.phone.value, email: f.email.value, notes: f.notes.value, force,
     };
+    const editing = adm.editing;
     try {
+      if (editing) {
+        const { booking } = await api(`/api/admin/bookings/${editing.id}`, { method: 'PUT', body });
+        toast(`Marcação alterada: ${booking.customerName}, ${booking.dateLabel} às ${booking.time}.`);
+        endEdit();
+        showPanel('agenda');
+        return;
+      }
       const { booking } = await api('/api/admin/bookings', { method: 'POST', body });
       toast(`Marcação guardada: ${booking.customerName}, ${booking.dateLabel} às ${booking.time}.`);
       ['name', 'phone', 'email', 'notes', 'time'].forEach((k) => { f[k].value = ''; });
@@ -1171,9 +1378,9 @@
     } catch (e) {
       if (e.status === 409 && e.data && e.data.canForce) {
         const ok = await askConfirm({
-          title: 'Marcar mesmo assim?',
-          text: e.message.replace(/^Atenção: /, '').replace(/ Quer marcar mesmo assim\?$/, ''),
-          ok: 'Sim, marcar', danger: false,
+          title: editing ? 'Guardar mesmo assim?' : 'Marcar mesmo assim?',
+          text: e.message.replace(/^Atenção: /, '').replace(/ Quer (marcar|guardar) mesmo assim\?$/, ''),
+          ok: editing ? 'Sim, guardar' : 'Sim, marcar', danger: false,
         });
         if (ok) submitManual(null, true);
       } else {
@@ -1320,6 +1527,53 @@
     } catch (e) { $('#service-error').textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message; }
   }
 
+  /* ---------- Emails aos clientes ---------- */
+  async function loadEmails() {
+    const list = $('#emails-list');
+    list.replaceChildren(el('p', { class: 'muted loading' }, 'A carregar…'));
+    try {
+      const data = await api('/api/admin/messages');
+      $('#emails-status').textContent = data.emailConfigured
+        ? 'Os emails saem sozinhos para os clientes que deixam email. Ligue ou desligue cada um.'
+        : 'Atenção: o envio de emails ainda não está configurado neste site, por isso nada é enviado.';
+      list.replaceChildren(...['confirm', 'reminder', 'review'].map((k) => emailCard(data.items[k], data)));
+    } catch (e) { list.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
+  }
+
+  /** Um email: ligar/desligar e, no lembrete, quanto tempo antes. Os textos são fixos (os padrão). */
+  function emailCard(item, data) {
+    const toggle = el('input', { type: 'checkbox', role: 'switch', checked: item.enabled, 'aria-label': `Ligar ou desligar: ${item.label}` });
+    const card = el('div', { class: `card email-card${item.enabled ? '' : ' off'}` },
+      el('label', { class: 'email-head settings-switch' },
+        el('div', {}, el('h3', { class: 'email-title' }, item.label), el('p', { class: 'muted small' }, item.when)),
+        toggle));
+    if (item.kind === 'review' && !data.reviewUrlConfigured) {
+      card.append(el('p', { class: 'hint' }, 'Falta configurar o link de avaliação do Google: sem ele este email não é enviado.'));
+    }
+    const save = async (payload, okMsg) => {
+      try {
+        const { item: fresh } = await api(`/api/admin/messages/${item.kind}`, { method: 'PUT', body: payload });
+        card.classList.toggle('off', !fresh.enabled);
+        toast(okMsg(fresh));
+        return true;
+      } catch (e) { toast(e.message, true); return false; }
+    };
+    toggle.addEventListener('change', async () => {
+      if (!(await save({ enabled: toggle.checked }, (f) => `${item.label}: ${f.enabled ? 'ligado' : 'desligado'}.`))) toggle.checked = !toggle.checked;
+    });
+    if (item.kind === 'reminder') {
+      const label = (h) => (h === 24 ? '1 dia antes (24 horas)' : h === 48 ? '2 dias antes (48 horas)' : `${h} horas antes`);
+      const sel = el('select', { id: 'em-reminder-hours' }, ...data.reminderHours.map((h) => el('option', { value: h, selected: h === item.hours }, label(h))));
+      let prev = sel.value;
+      sel.addEventListener('change', async () => {
+        if (await save({ hours: Number(sel.value) }, (f) => `Lembrete: ${label(f.hours).toLowerCase()} da marcação.`)) prev = sel.value;
+        else sel.value = prev;
+      });
+      card.append(el('div', { class: 'field' }, el('label', { for: 'em-reminder-hours' }, 'Quando enviar o lembrete'), sel));
+    }
+    return card;
+  }
+
   /* ---------- Horário e regras ---------- */
   async function loadHours() {
     const box = $('#hours-rows');
@@ -1428,7 +1682,7 @@
     $('#logout-btn').addEventListener('click', logout);
     $$('#main-tabs .tab[data-view]').forEach((t) => t.addEventListener('click', () => setView(t.dataset.view)));
 
-    $$('.subtab').forEach((t) => t.addEventListener('click', () => showPanel(t.dataset.panel)));
+    $$('.subtab').forEach((t) => t.addEventListener('click', () => { if (t.dataset.panel === 'manual') endEdit(); showPanel(t.dataset.panel); }));
     $('.subtabs').addEventListener('keydown', (ev) => {
       if (!['ArrowLeft', 'ArrowRight'].includes(ev.key)) return;
       const tabs = $$('.subtab');
@@ -1446,6 +1700,13 @@
     $('#ag-today').addEventListener('click', () => { adm.anchor = state.config.today; loadAgenda(); });
 
     $('#manual-form').addEventListener('submit', (ev) => submitManual(ev));
+    $('#manual-cancel').addEventListener('click', () => { endEdit(); showPanel('agenda'); });
+    $('#bk-dialog-close').addEventListener('click', closeBookingDialog);
+    // Tocar fora da janela fecha-a
+    $('#bk-dialog').addEventListener('click', (ev) => {
+      const r = ev.currentTarget.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) closeBookingDialog();
+    });
     $('#m-service').addEventListener('change', loadManualSlots);
     $('#m-date').addEventListener('change', loadManualSlots);
     $('#block-form').addEventListener('submit', submitBlock);

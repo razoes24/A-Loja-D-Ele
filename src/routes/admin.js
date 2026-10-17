@@ -8,6 +8,9 @@ const { HttpError, toInt } = require('../lib/validate');
 const availability = require('../services/availability');
 const bookings = require('../services/bookings');
 const admin = require('../services/admin');
+const messages = require('../services/messages');
+const clientEmails = require('../notifiers/clientEmails');
+const email = require('../notifiers/email');
 const push = require('../notifiers/push');
 const auth = require('../services/auth');
 const twofactor = require('../services/twofactor');
@@ -102,6 +105,11 @@ function idParam(req) {
 
 /* ---------- Agenda / marcações ---------- */
 
+/** Confirmação por email ao cliente; um erro no email nunca faz falhar a marcação. */
+async function sendConfirmationSafe(db, row) {
+  try { await clientEmails.sendConfirmation(db, row, { now: clock.now() }); } catch { /* fica no registo de notificações */ }
+}
+
 router.get('/bookings', async (req, res) => {
   const { from, to } = req.query;
   if (!time.isValidDate(from) || !time.isValidDate(to) || to < from || time.diffDays(from, to) > 62) {
@@ -114,10 +122,20 @@ router.post('/bookings', async (req, res) => {
   const db = req.app.locals.db;
   const input = bookings.validateManualInput(req.body);
   const row = await bookings.createBooking(db, input, { source: 'manual', now: clock.now(), ip: req.ip });
+  await sendConfirmationSafe(db, row);
   console.log(`[marcação] #${row.id} manual: ${row.service_name} em ${row.start_at}${row.forced_overlap ? ' (forçada)' : ''}`);
   res.status(201).json({ booking: bookings.present(row, { admin: true }) });
 });
 
+router.put('/bookings/:id', async (req, res) => {
+  const db = req.app.locals.db;
+  const input = bookings.validateManualInput(req.body);
+  const { row, changedWhen, emailAdded } = await bookings.updateBooking(db, idParam(req), input, { now: clock.now() });
+  console.log(`[marcação] #${row.id} alterada pelo barbeiro${row.forced_overlap ? ' (forçada)' : ''}`);
+  // Se mudou o dia/hora/serviço (ou passou a ter email), o cliente recebe a confirmação atualizada
+  if (changedWhen || emailAdded) await sendConfirmationSafe(db, row);
+  res.json({ booking: bookings.present(row, { admin: true }) });
+});
 router.delete('/bookings/:id', async (req, res) => {
   const id = idParam(req);
   if (!(await bookings.cancelBooking(req.app.locals.db, id, clock.now()))) throw new HttpError(404, 'Marcação não encontrada ou já cancelada.');
@@ -145,6 +163,23 @@ router.post('/bookings/:id/review-request', async (req, res) => {
 });
 router.delete('/bookings/:id/review-request', async (req, res) => {
   res.json({ booking: await bookings.setReviewRequest(req.app.locals.db, idParam(req), null, clock.now()) });
+});
+
+/* ---------- Emails aos clientes (confirmação, lembrete, avaliação) ---------- */
+
+router.get('/messages', async (req, res) => {
+  res.json({
+    items: await messages.getAll(req.app.locals.db),
+    variables: messages.VARIABLES.map(([name, desc]) => ({ name, desc })),
+    reminderHours: messages.REMINDER_HOURS,
+    emailConfigured: email.isConfigured(),
+    reviewUrlConfigured: Boolean(config.googleReviewUrl),
+  });
+});
+// Só ligar/desligar e, no lembrete, quantas horas antes (os textos são fixos)
+router.put('/messages/:kind', async (req, res) => {
+  const { enabled, hours } = req.body || {};
+  res.json({ item: await messages.update(req.app.locals.db, req.params.kind, { enabled, hours }) });
 });
 
 /* ---------- Serviços ---------- */

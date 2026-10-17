@@ -556,3 +556,96 @@ input, select, textarea { font-size: max(16px, 1em); }
 /* Agenda: botão do período (meio das setas). Fora do período atual fica realçado: tocar volta a hoje. */
 #ag-today { min-width: 7.5rem; white-space: nowrap; }
 #ag-today.is-away { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- Emails aos clientes ---------- */
+textarea {
+  width: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+  background: var(--bg-2); color: var(--text); font: 400 1rem/1.5 var(--sans); resize: vertical; min-height: 200px;
+}
+textarea:focus { border-color: var(--accent); }
+.emails-list { display: grid; gap: 16px; margin-bottom: 16px; }
+.email-card.off { opacity: .7; }
+.email-card { display: grid; gap: 12px; }
+.email-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 0; font-weight: 400; }
+.email-title { margin: 0 0 2px; font: 600 1.35rem var(--serif); }
+.email-head p { margin: 0; }
+.email-toggle { padding-top: 4px; }
+.var-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.chip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 10px; font: 600 .8rem var(--sans); cursor: pointer; }
+.chip:hover { color: var(--text); border-color: var(--accent); }
+.email-actions { justify-content: flex-start; }
+.email-preview { border: 1px dashed var(--line); border-radius: var(--radius-sm); padding: 12px 14px; background: var(--bg-2); }
+.email-preview-subj { margin: 0 0 8px; font-weight: 700; }
+.email-preview pre { margin: 0 0 6px; white-space: pre-wrap; font: 400 .95rem/1.5 var(--sans); color: var(--text); }
+.vars-card summary { cursor: pointer; font-weight: 700; }
+.vars-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: .9rem; color: var(--muted); }
+.vars-list code { color: var(--accent); font-weight: 700; }
+
+/* ---------- Agenda: grelha horária (Dia e Semana) ---------- */
+/* Na Semana ocupa mais largura do que o resto da página (no iPad/computador cabe a semana toda) */
+.wk-outer { position: relative; left: 50%; transform: translateX(-50%); width: min(1180px, calc(100vw - 24px)); }
+.wk-scroll {
+  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  scrollbar-width: none; -ms-overflow-style: none;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.wk-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.wk { display: grid; grid-template-columns: 48px repeat(7, minmax(118px, 1fr)); width: max(100%, calc(48px + 7 * 118px)); }
+.wk-corner, .wk-times { position: sticky; left: 0; z-index: 4; background: var(--surface); border-right: 1px solid var(--line); }
+.wk-h { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0 8px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.wk-corner { border-bottom: 1px solid var(--line); }
+.wk-wd { font: 600 .62rem/1 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+.wk-dn { font: 600 1.35rem/1.1 var(--serif); color: var(--text); width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; }
+.wk-h.today .wk-dn { background: var(--accent); color: var(--accent-ink); }
+.wk-h.today .wk-wd { color: var(--accent); }
+.wk-h.past { opacity: .55; }
+.wk-times span { position: absolute; right: 6px; transform: translateY(-50%); font: 600 .62rem/1 var(--sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+.wk-times span:first-child { transform: translateY(2px); }
+/* Coluna do dia: linhas de hora (cheias) e de meia hora (mais ténues) */
+.wk-day {
+  position: relative; border-left: 1px solid var(--line); cursor: copy;
+  background-image:
+    repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 88px),
+    repeating-linear-gradient(to bottom, transparent 0 44px, rgba(201, 168, 98, .09) 44px 45px, transparent 45px 88px);
+}
+.wk-day.today { background-color: rgba(201, 168, 98, .05); }
+.wk-off {
+  position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none;
+  background: repeating-linear-gradient(135deg, rgba(0, 0, 0, .28) 0 7px, rgba(0, 0, 0, .14) 7px 14px);
+  display: flex; align-items: flex-start; justify-content: center; overflow: hidden;
+}
+.wk-off span { margin-top: 8px; font: 600 .6rem/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); background: rgba(0, 33, 2, .85); padding: 4px 7px; border-radius: 6px; }
+.wk-bk {
+  position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 1px; padding: 5px 7px; overflow: hidden;
+  border: 1px solid var(--accent); border-radius: 9px; background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer;
+  font: 400 .7rem/1.25 var(--sans); box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+/* Marcações curtas (10–20 min): nome e hora numa só linha, a começar em cima */
+.wk-bk { justify-content: flex-start; }
+.wk-bk.compact { flex-direction: row; align-items: center; gap: 6px; padding-top: 2px; padding-bottom: 2px; white-space: nowrap; }
+.wk-bk.compact .wk-t { overflow: hidden; text-overflow: ellipsis; }
+.wk-bk.online { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.wk-bk.done { opacity: .55; }
+.wk-bk.new { box-shadow: 0 0 0 2px var(--text), 0 2px 8px rgba(0, 0, 0, .35); }
+.wk-bk b { font-weight: 800; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-t { font-variant-numeric: tabular-nums; opacity: .9; }
+.wk-s { opacity: .85; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wk-now { position: absolute; left: -4px; right: 0; z-index: 3; height: 2px; background: var(--danger); pointer-events: none; }
+.wk-now::before { content: ""; position: absolute; left: 0; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.wk-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 10px 4px 0; }
+.wk-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.wk-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; }
+.lg-online { background: var(--accent); }
+.lg-manual { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.wk-legend .lg-off { background: repeating-linear-gradient(135deg, rgba(0, 0, 0, .4) 0 3px, rgba(0, 0, 0, .2) 3px 6px); border: 1px solid var(--line); }
+.wk-hint { margin-left: auto; font-style: italic; }
+@media (max-width: 640px) { .wk-hint { margin-left: 0; } }
+/* Vista Dia: a mesma grelha, uma só coluna à largura da página (sem deslizar) */
+.wk-outer-single { left: auto; transform: none; width: 100%; }
+.wk.wk-single { grid-template-columns: 48px minmax(0, 1fr); width: 100%; }
+.wk-single .wk-bk { font-size: .78rem; padding: 6px 10px; }
+.wk-single .wk-bk b { font-size: .84rem; }
+/* Detalhe da marcação aberto a partir da grelha */
+.bk-dialog { padding: 18px; width: min(460px, calc(100vw - 24px)); }
+.bk-dialog .bk { margin: 0 0 12px; box-shadow: none; }
+.bk-dialog-date { margin: 0 0 10px; font: 600 .66rem/1 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }

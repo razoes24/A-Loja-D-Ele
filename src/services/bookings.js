@@ -55,6 +55,7 @@ function present(row, { admin = false } = {}) {
   if (!admin) return base;
   return {
     ...base,
+    serviceId: row.service_id,
     startAt: row.start_at,
     endAt: row.end_at,
     customerName: row.customer_name,
@@ -212,6 +213,63 @@ async function createBooking(db, input, { source, now, ip = null }) {
   });
 }
 
+/**
+ * Altera uma marcação (pelo barbeiro): serviço, dia, hora, nome, contactos e notas.
+ * Tal como na marcação manual, conflitos (sobreposição, fora de horas, bloqueio) só passam com force.
+ * O preço e a duração só mudam se mudar o serviço. Se a hora mudar, o lembrete volta a ficar por enviar.
+ * Devolve { row, changedWhen }.
+ */
+async function updateBooking(db, id, input, { now }) {
+  return db.tx(async (t) => {
+    const old = await t.get("SELECT * FROM bookings WHERE id = ? AND status = 'confirmed'", id);
+    if (!old) throw new HttpError(404, 'Marcação não encontrada ou já cancelada.');
+    const sameService = Number(input.serviceId) === old.service_id;
+    const service = sameService
+      ? { id: old.service_id, name: old.service_name, duration_min: old.duration_min, price_cents: old.price_cents }
+      : await t.get('SELECT * FROM services WHERE id = ? AND active = 1 AND deleted = 0', input.serviceId);
+    if (!service) throw new HttpError(400, 'Esse serviço não existe ou já não está disponível.', { fields: { serviceId: 'Serviço indisponível.' } });
+
+    const start = time.localToDate(input.date, input.time);
+    if (time.toLocalParts(start).time !== input.time || time.toLocalParts(start).date !== input.date) {
+      throw new HttpError(400, 'Essa hora não existe nesse dia (mudança de hora).');
+    }
+    const end = new Date(start.getTime() + service.duration_min * MIN);
+    const settings = await availability.getSettings(t);
+    const opts = { excludeBookingId: id };
+    const conflicts = await availability.getBusyIntervals(t, start.toISOString(), end.toISOString(), opts);
+    const warnings = [];
+    if (conflicts.some((c) => c.kind === 'booking')) warnings.push('Sobrepõe-se a outra marcação.');
+    else if (settings.bufferMinutes > 0) {
+      const pad = settings.bufferMinutes * MIN;
+      const near = await availability.getBusyIntervals(t, new Date(start.getTime() - pad).toISOString(), new Date(end.getTime() + pad).toISOString(), opts);
+      if (near.some((c) => c.kind === 'booking')) warnings.push(`Fica sem os ${settings.bufferMinutes} min de intervalo para outra marcação.`);
+    }
+    if (conflicts.some((c) => c.kind === 'block')) warnings.push('Sobrepõe-se a um horário bloqueado.');
+    if (!(await availability.isWithinWorkingHours(t, start, end))) warnings.push('Fica fora do horário de trabalho (ou na pausa).');
+    if (end.getTime() <= now.getTime()) warnings.push('A marcação fica no passado.');
+    if (warnings.length && !input.force) {
+      throw new HttpError(409, `Atenção: ${warnings.join(' ')} Quer guardar mesmo assim?`, { code: 'CONFLICT', canForce: true, warnings });
+    }
+
+    const changedWhen = start.toISOString() !== old.start_at || !sameService;
+    await t.run(
+      `UPDATE bookings SET service_id = ?, service_name = ?, duration_min = ?, price_cents = ?,
+         customer_name = ?, customer_email = ?, customer_phone = ?, notes = ?, start_at = ?, end_at = ?,
+         forced_overlap = ?, optout_token = COALESCE(optout_token, ?), updated_at = ?,
+         reminder_sent = CASE WHEN ? THEN 0 ELSE reminder_sent END,
+         reminder_attempts = CASE WHEN ? THEN 0 ELSE reminder_attempts END,
+         review_email_sent = CASE WHEN ? AND review_email_sent <> 1 AND COALESCE(review_email_status, '') NOT IN ('optout', 'already_asked')
+                                   AND COALESCE(review_email_status, '') NOT LIKE 'manual_%' THEN 0 ELSE review_email_sent END
+       WHERE id = ?`,
+      service.id, service.name, service.duration_min, service.price_cents,
+      input.name, input.email || null, input.phone || null, input.notes || null, start.toISOString(), end.toISOString(),
+      warnings.length ? 1 : 0, input.email ? crypto.randomBytes(24).toString('base64url') : null, now.toISOString(),
+      changedWhen ? 1 : 0, changedWhen ? 1 : 0, changedWhen ? 1 : 0, id
+    );
+    return { row: await t.get('SELECT * FROM bookings WHERE id = ?', id), changedWhen, emailAdded: !!input.email && input.email !== old.customer_email };
+  });
+}
+
 /** Cancela (apaga logicamente) uma marcação. Nunca envia email de review depois disto. */
 async function cancelBooking(db, id, now) {
   const r = await db.run(
@@ -291,7 +349,7 @@ async function listBookings(db, fromDate, toDate, { includeCancelled = false } =
 
 module.exports = {
   alreadyAskedForReview,
-  validatePublicInput, validateManualInput, createBooking, cancelBooking, listBookings, present, formatPrice,
+  validatePublicInput, validateManualInput, createBooking, updateBooking, cancelBooking, listBookings, present, formatPrice,
   listPendingReviewRequests, setReviewRequest,
   MAX_ACTIVE_FUTURE_PER_EMAIL,
 };

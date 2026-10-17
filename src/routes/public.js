@@ -10,6 +10,7 @@ const bookings = require('../services/bookings');
 const admin = require('../services/admin');
 const whatsapp = require('../notifiers/whatsapp');
 const push = require('../notifiers/push');
+const clientEmails = require('../notifiers/clientEmails');
 const calendar = require('../services/calendar');
 
 const router = express.Router();
@@ -69,7 +70,7 @@ router.post('/bookings', async (req, res) => {
   console.log(`[marcação] #${row.id} online: ${row.service_name} em ${row.start_at}`);
   // Notificações ao barbeiro: nunca fazem falhar a marcação. Num servidor normal correm em segundo plano;
   // em funções (Netlify) o processo é congelado depois da resposta, por isso espera-se por elas (máx. 4 s).
-  const notify = Promise.allSettled([whatsapp.notifyNewBooking(db, row), push.notifyNewBooking(db, row)]);
+  const notify = Promise.allSettled([whatsapp.notifyNewBooking(db, row), push.notifyNewBooking(db, row), clientEmails.sendConfirmation(db, row, { now: clock.now() })]);
   if (config.serverless) await Promise.race([notify, new Promise((r) => setTimeout(r, 4000))]);
   res.status(201).json({ booking: bookings.present(row), calendar: calendar.links(row) });
 });
