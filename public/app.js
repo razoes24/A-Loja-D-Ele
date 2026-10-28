@@ -492,8 +492,8 @@
     if (saved && /^[a-z]+$/.test(saved) && document.getElementById(`panel-${saved}`)) currentPanel = saved;
   } catch { /* ignorar */ }
   // Secções que vivem dentro das Definições (roda dentada no topo)
-  const SETTINGS_PANELS = ['settings', 'services', 'hours', 'notifications', 'emails', 'account'];
-  const PANEL_TITLES = { settings: 'Definições', services: 'Serviços', hours: 'Horário e regras', notifications: 'Notificações', emails: 'Emails aos clientes', account: 'Conta e segurança' };
+  const SETTINGS_PANELS = ['settings', 'billing', 'services', 'hours', 'notifications', 'emails', 'account'];
+  const PANEL_TITLES = { settings: 'Definições', billing: 'Faturação', services: 'Serviços', hours: 'Horário e regras', notifications: 'Notificações', emails: 'Emails aos clientes', account: 'Conta e segurança' };
 
   function showPanel(name) {
     if (name !== 'manual' && adm.editing) endEdit();
@@ -509,7 +509,7 @@
       if (t.dataset.panel === name) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     $$('#view-admin .panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
-    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, emails: loadEmails, settings: loadWaReviewsToggle })[name]();
+    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, emails: loadEmails, billing: () => { setBillingView('summary'); loadBilling(); }, settings: loadWaReviewsToggle })[name]();
     window.scrollTo(0, 0);
   }
 
@@ -1530,6 +1530,167 @@
     } catch (e) { $('#service-error').textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message; }
   }
 
+  /* ---------- Faturação ---------- */
+  const bill = { range: 'month', date: null, data: null, view: 'summary', chartView: 'month', chart: null, sel: null };
+
+  async function loadBilling({ keep = false } = {}) {
+    if (!keep) bill.date = state.config.today;
+    $$('.bill-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === bill.range)));
+    const body = $('#bill-body');
+    body.replaceChildren(el('p', { class: 'muted loading' }, 'A carregar…'));
+    try {
+      const d = await api(`/api/admin/billing?range=${bill.range}&date=${bill.date}`);
+      bill.data = d;
+      $('#bill-label').textContent = d.label;
+      $('#bill-nav').hidden = bill.range === 'all';
+      $('#bill-prev').dataset.date = d.prev || '';
+      $('#bill-next').dataset.date = d.next || '';
+      const nowBtn = $('#bill-now');
+      const names = { day: 'Hoje', week: 'Esta semana', month: 'Este mês', year: 'Este ano' };
+      nowBtn.textContent = names[bill.range] || '';
+      nowBtn.classList.toggle('is-away', !d.isCurrent);
+      renderBilling(d);
+    } catch (e) { body.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
+  }
+
+  function renderBilling(d) {
+    const body = $('#bill-body');
+    const noun = d.totals.count === 1 ? 'serviço' : 'serviços';
+    const box = el('div', { class: 'bill' },
+      el('div', { class: 'bill-total card' },
+        el('div', {}, el('span', { class: 'bill-big' }, d.totals.totalLabel), el('span', { class: 'muted small' }, 'valor total')),
+        el('div', {}, el('span', { class: 'bill-big' }, String(d.totals.count)), el('span', { class: 'muted small' }, noun))));
+    // Lista curta (os 8 mais recentes); "Ver todos" abre a lista completa
+    const PREVIEW = 8;
+    const item = (r) => el('li', {},
+      el('span', {}, el('strong', {}, r.customerName), el('span', { class: 'muted small' }, `${r.dateLabel} ${r.time} · ${r.serviceName}`)), el('b', {}, r.priceLabel));
+    const list = el('ul', { class: 'bill-list bill-rows' }, ...d.rows.slice(0, PREVIEW).map(item));
+    let open = false;
+    const more = el('button', { type: 'button', class: 'btn btn-ghost btn-block' }, `Ver todos (${d.totals.count})`);
+    more.addEventListener('click', () => {
+      open = !open;
+      list.replaceChildren(...(open ? d.rows : d.rows.slice(0, PREVIEW)).map(item));
+      more.textContent = open ? 'Ver menos' : `Ver todos (${d.totals.count})`;
+    });
+    if (!d.totals.count) {
+      box.append(el('div', { class: 'empty' }, el('strong', {}, 'Sem serviços realizados'), 'Neste período ainda não há serviços já feitos.'));
+    } else {
+      box.append(
+        el('h3', { class: 'bill-h' }, 'Por serviço'),
+        el('ul', { class: 'bill-list' }, ...d.byService.map((s) => el('li', {},
+          el('span', {}, el('strong', {}, s.name), el('span', { class: 'muted' }, ` · ${s.count}×`)), el('b', {}, s.totalLabel)))),
+        el('h3', { class: 'bill-h' }, 'Lista de serviços'),
+        list,
+        ...(d.rows.length > PREVIEW ? [more] : []),
+        ...(d.truncated ? [el('p', { class: 'hint' }, `Mostra os ${d.rowLimit} serviços mais recentes. O ficheiro leva todos.`)] : []),
+        el('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: (ev) => downloadBilling(ev.currentTarget) }, 'Descarregar para Excel (CSV)'));
+    }
+    box.append(el('p', { class: 'hint' }, 'Conta só os serviços já realizados (a hora da marcação já passou) e não apagados. Reflete o que foi marcado, não o que foi cobrado: não é um documento fiscal.'));
+    body.replaceChildren(box);
+  }
+
+  function setBillingView(v) {
+    bill.view = v;
+    $$('.bill-view-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+    $('#bill-summary').hidden = v !== 'summary';
+    $('#bill-charts').hidden = v !== 'charts';
+    if (v === 'charts') loadChart();
+  }
+
+  /* Gráficos: colunas por semana (12) ou por mês (12); toque numa coluna para ver o detalhe */
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs = {}, text) => {
+    const n = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) n.setAttribute(k, String(v));
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const shortEuro = (cents) => { const e = Math.round(cents / 100); return e >= 1000 ? `${(e / 1000).toFixed(1).replace('.', ',')}k` : String(e); };
+
+  async function loadChart() {
+    $$('.bill-chart-btn').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === bill.chartView)));
+    const box = $('#chart-box');
+    box.replaceChildren(el('p', { class: 'muted loading' }, 'A carregar…'));
+    try {
+      const c = await api(`/api/admin/billing/chart?view=${bill.chartView}`);
+      bill.chart = c;
+      bill.sel = c.items.length - 1;
+      $('#chart-title').textContent = c.view === 'week' ? 'Faturação das últimas 12 semanas (a atual ainda não acabou)' : 'Faturação dos últimos 12 meses (o atual ainda não acabou)';
+      drawChart();
+      renderChartStats(c);
+    } catch (e) { box.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
+  }
+
+  function drawChart() {
+    const c = bill.chart;
+    const W = 340; const H = 220; const padX = 4; const top = 22; const bottom = 26;
+    const plotH = H - top - bottom;
+    const n = c.items.length;
+    const slot = (W - padX * 2) / n;
+    const bw = slot * 0.68;
+    const max = Math.max(1, ...c.items.map((x) => x.totalCents));
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Gráfico de colunas da faturação' });
+    svg.append(svgEl('line', { class: 'cbase', x1: padX, x2: W - padX, y1: top + plotH, y2: top + plotH }));
+    c.items.forEach((x, i) => {
+      const h = x.totalCents > 0 ? Math.max(3, (x.totalCents / max) * plotH) : 0;
+      const cx = padX + i * slot + slot / 2;
+      const cls = ['cbar', i === c.bestIndex ? 'best' : '', x.isCurrent ? 'cur' : '', i === bill.sel ? 'sel' : ''].filter(Boolean).join(' ');
+      if (h) svg.append(svgEl('rect', { class: cls, x: cx - bw / 2, y: top + plotH - h, width: bw, height: h, rx: 3 }));
+      if (x.totalCents > 0) svg.append(svgEl('text', { class: `cval${i === c.bestIndex ? ' best' : ''}`, x: cx, y: top + plotH - h - 4 }, shortEuro(x.totalCents)));
+      if (c.view === 'month' || (n - 1 - i) % 2 === 0) svg.append(svgEl('text', { class: `clab${i === bill.sel ? ' sel' : ''}`, x: cx, y: H - 8 }, x.label));
+      const hit = svgEl('rect', { class: 'chit', x: cx - slot / 2, y: 0, width: slot, height: H, tabindex: 0, role: 'button', 'aria-label': `${x.longLabel}: ${x.totalLabel}` });
+      const pick = () => { bill.sel = i; drawChart(); };
+      hit.addEventListener('click', pick);
+      hit.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } });
+      svg.append(hit);
+    });
+    $('#chart-box').replaceChildren(svg);
+    const x = c.items[bill.sel];
+    $('#chart-detail').replaceChildren(el('strong', {}, x.longLabel + (x.isCurrent ? ' (em curso)' : '')),
+      ` · ${x.count} ${x.count === 1 ? 'serviço' : 'serviços'} · `, el('b', {}, x.totalLabel));
+  }
+
+  function renderChartStats(c) {
+    const unit = c.view === 'week' ? 'semana' : 'mês';
+    const best = c.bestIndex >= 0 ? c.items[c.bestIndex] : null;
+    const box = el('div', { class: 'bill' });
+    if (!best) {
+      box.append(el('div', { class: 'empty' }, el('strong', {}, 'Sem serviços realizados'), 'Quando houver serviços feitos, aparecem aqui as colunas.'));
+    } else {
+      box.append(
+        el('div', { class: 'bill-total card' },
+          el('div', {}, el('span', { class: 'bill-big' }, best.totalLabel), el('span', { class: 'muted small' }, `melhor ${unit}: ${best.longLabel.replace(/^Semana de /, '')}`)),
+          el('div', {}, el('span', { class: 'bill-big' }, c.avgLabel), el('span', { class: 'muted small' }, `média por ${unit} (completos)`))),
+        el('h3', { class: 'bill-h' }, c.view === 'week' ? 'Melhores semanas' : 'Melhores meses'),
+        el('ol', { class: 'bill-list chart-top' }, ...c.top.map((i, k) => el('li', {},
+          el('span', {}, el('strong', {}, `${k + 1}. ${c.items[i].longLabel}`), el('span', { class: 'muted small' }, `${c.items[i].count} ${c.items[i].count === 1 ? 'serviço' : 'serviços'}`)),
+          el('b', {}, c.items[i].totalLabel)))));
+    }
+    $('#chart-stats').replaceChildren(box);
+  }
+
+  /** Descarrega o CSV; no telemóvel abre a folha de partilha (guardar em Ficheiros, enviar por email ou WhatsApp). */
+  async function downloadBilling(btn) {
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/admin/billing.csv?range=${bill.range}&date=${bill.date}`, { credentials: 'same-origin' });
+      if (!res.ok) { let m = 'Não foi possível gerar o ficheiro.'; try { m = (await res.json()).error || m; } catch { /* sem corpo */ } throw new Error(m); }
+      const blob = await res.blob();
+      const name = bill.data.fileName;
+      const file = new File([blob], name, { type: 'text/csv' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = el('a', { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('Ficheiro descarregado.');
+    } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }
+  }
+
   /* ---------- Emails aos clientes ---------- */
   async function loadEmails() {
     const list = $('#emails-list');
@@ -1704,6 +1865,12 @@
 
     $('#manual-form').addEventListener('submit', (ev) => submitManual(ev));
     $('#manual-cancel').addEventListener('click', () => { endEdit(); showPanel('agenda'); });
+    $$('.bill-btn').forEach((b) => b.addEventListener('click', () => { bill.range = b.dataset.range; loadBilling(); }));
+    $('#bill-prev').addEventListener('click', (ev) => { if (ev.currentTarget.dataset.date) { bill.date = ev.currentTarget.dataset.date; loadBilling({ keep: true }); } });
+    $('#bill-next').addEventListener('click', (ev) => { if (ev.currentTarget.dataset.date) { bill.date = ev.currentTarget.dataset.date; loadBilling({ keep: true }); } });
+    $('#bill-now').addEventListener('click', () => loadBilling());
+    $$('.bill-view-btn').forEach((b) => b.addEventListener('click', () => setBillingView(b.dataset.view)));
+    $$('.bill-chart-btn').forEach((b) => b.addEventListener('click', () => { bill.chartView = b.dataset.view; loadChart(); }));
     $('#bk-dialog-close').addEventListener('click', closeBookingDialog);
     // Tocar fora da janela fecha-a
     $('#bk-dialog').addEventListener('click', (ev) => {

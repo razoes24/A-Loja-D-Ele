@@ -9,6 +9,7 @@ const availability = require('../services/availability');
 const bookings = require('../services/bookings');
 const admin = require('../services/admin');
 const messages = require('../services/messages');
+const billing = require('../services/billing');
 const clientEmails = require('../notifiers/clientEmails');
 const email = require('../notifiers/email');
 const push = require('../notifiers/push');
@@ -180,6 +181,20 @@ router.get('/messages', async (req, res) => {
 router.put('/messages/:kind', async (req, res) => {
   const { enabled, hours } = req.body || {};
   res.json({ item: await messages.update(req.app.locals.db, req.params.kind, { enabled, hours }) });
+});
+
+/* ---------- Faturação (resumo dos serviços realizados + CSV para o contabilista) ---------- */
+
+router.get('/billing', async (req, res) => {
+  res.json(await billing.report(req.app.locals.db, { range: String(req.query.range || 'month'), date: req.query.date, now: clock.now() }));
+});
+router.get('/billing/chart', async (req, res) => {
+  res.json(await billing.chart(req.app.locals.db, { view: String(req.query.view || 'month'), now: clock.now() }));
+});
+router.get('/billing.csv', async (req, res) => {
+  const { fileName, body } = await billing.csv(req.app.locals.db, { range: String(req.query.range || 'month'), date: req.query.date, now: clock.now() });
+  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${fileName}"`, 'X-Content-Type-Options': 'nosniff' });
+  res.send(body);
 });
 
 /* ---------- Serviços ---------- */

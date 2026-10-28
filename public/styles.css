@@ -649,3 +649,47 @@ textarea:focus { border-color: var(--accent); }
 .bk-dialog { padding: 18px; width: min(460px, calc(100vw - 24px)); }
 .bk-dialog .bk { margin: 0 0 12px; box-shadow: none; }
 .bk-dialog-date { margin: 0 0 10px; font: 600 .66rem/1 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
+
+/* ---------- Faturação ---------- */
+.billing-seg { display: flex; width: 100%; }
+.bill-btn { flex: 1; border: 0; background: transparent; color: var(--muted); font: 600 .9rem var(--sans); padding: 9px 4px; border-radius: 999px; cursor: pointer; }
+.bill-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.billing-nav { margin: 12px 0 0; }
+.billing-nav[hidden] { display: none !important; }
+#bill-now { min-width: 8.5rem; }
+#bill-now.is-away { border-color: var(--accent); color: var(--accent); }
+.bill { display: grid; gap: 12px; }
+.bill-total { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: center; }
+.bill-total > div { display: grid; gap: 2px; }
+.bill-big { font: 600 1.9rem/1.1 var(--serif); color: var(--accent); }
+.bill-h { margin: 8px 0 0; font: 600 1.2rem var(--serif); }
+.bill-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.bill-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--line); }
+.bill-list li:first-child { border-top: 0; }
+.bill-list li > span { display: grid; gap: 1px; min-width: 0; }
+.bill-list li > b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bill-rows li > span strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bill-list:not(.bill-rows) li > span { display: block; }
+
+/* ---------- Faturação: gráficos ---------- */
+.billing-view { margin-bottom: 14px; }
+.bill-view-btn, .bill-chart-btn { flex: 1; border: 0; background: transparent; color: var(--muted); font: 600 .9rem var(--sans); padding: 9px 4px; border-radius: 999px; cursor: pointer; }
+.bill-view-btn[aria-pressed="true"], .bill-chart-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+#bill-charts .billing-seg { margin-bottom: 10px; }
+.chart-box { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 8px 6px 4px; }
+.chart-box svg { display: block; width: 100%; height: auto; }
+.cbase { stroke: var(--line); stroke-width: 1; }
+.cbar { fill: rgba(201, 168, 98, .42); }
+.cbar.best { fill: var(--accent); }
+.cbar.cur { fill: rgba(201, 168, 98, .2); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 2; }
+.cbar.best.cur { fill: rgba(201, 168, 98, .55); }
+.cbar.sel { stroke: var(--text); stroke-width: 1.6; stroke-dasharray: none; }
+.cval { fill: var(--muted); font: 600 8.5px var(--sans); text-anchor: middle; }
+.cval.best { fill: var(--accent); font-weight: 800; }
+.clab { fill: var(--muted); font: 600 9px var(--sans); text-anchor: middle; }
+.clab.sel { fill: var(--text); }
+.chit { fill: transparent; cursor: pointer; outline: none; }
+.chit:focus-visible { stroke: var(--accent); stroke-width: 1.5; }
+.chart-detail { margin: 10px 2px 4px; min-height: 1.4em; }
+.chart-top { counter-reset: none; }
+.bill-list.chart-top li > span { display: grid; }
