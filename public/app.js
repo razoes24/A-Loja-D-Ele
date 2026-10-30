@@ -1547,10 +1547,19 @@
       $('#bill-nav').hidden = bill.range === 'all';
       $('#bill-prev').dataset.date = d.prev || '';
       $('#bill-next').dataset.date = d.next || '';
+      // O botão do meio diz o período em que está (Hoje, Amanhã, Novembro 2026…); tocar volta ao atual
       const nowBtn = $('#bill-now');
-      const names = { day: 'Hoje', week: 'Esta semana', month: 'Este mês', year: 'Este ano' };
-      nowBtn.textContent = names[bill.range] || '';
+      const today = state.config.today;
+      const dm = (x) => { const [, mm, dd] = parts(x); return `${pad(dd)}/${pad(mm)}`; };
+      let name = '';
+      if (bill.range === 'day') name = d.from === today ? 'Hoje' : d.from === addDays(today, 1) ? 'Amanhã' : d.from === addDays(today, -1) ? 'Ontem' : `${WEEKDAYS_LONG[weekday(d.from)].slice(0, 3)}, ${dm(d.from)}`;
+      else if (bill.range === 'week') name = d.isCurrent ? 'Esta semana' : d.from === addDays(mondayOf(today), 7) ? 'Próxima semana' : d.from === addDays(mondayOf(today), -7) ? 'Semana passada' : `${dm(d.from)} – ${dm(d.to)}`;
+      else if (bill.range === 'month') name = d.isCurrent ? 'Este mês' : `${MONTHS[parts(d.from)[1] - 1].replace(/^./, (c) => c.toUpperCase())} ${parts(d.from)[0]}`;
+      else if (bill.range === 'year') name = d.isCurrent ? 'Este ano' : String(parts(d.from)[0]);
+      nowBtn.textContent = name;
       nowBtn.classList.toggle('is-away', !d.isCurrent);
+      nowBtn.title = d.isCurrent ? '' : 'Voltar ao período atual';
+      nowBtn.setAttribute('aria-label', d.isCurrent ? name : `${name}. Voltar ao período atual`);
       renderBilling(d);
     } catch (e) { body.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
   }
