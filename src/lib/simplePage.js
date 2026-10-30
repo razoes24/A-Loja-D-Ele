@@ -12,7 +12,7 @@ function page(title, body, { className = '' } = {}) {
 <title>${esc(title)} · ${esc(config.shopName)}</title><link rel="icon" href="/img/favicon-48.png" type="image/png"><link rel="stylesheet" href="/styles.css"></head>
 <body><main class="simple-page ${className}"><img class="simple-logo" src="/img/icon-192.png" alt="${esc(config.shopName)}" width="96" height="96"><h1>${esc(title)}</h1>${body}
 <p><a class="link" href="/">Voltar à página de marcações</a></p>
-<p class="credit">Desenvolvido por <a href="mailto:pedro.razoes.business@gmail.com">pedro.razoes.business@gmail.com</a></p></main></body></html>`;
+<p class="credit">Desenvolvido por <a href="mailto:pedro@razoes.dev">pedro@razoes.dev</a></p></main></body></html>`;
 }
 
 module.exports = { esc, page };

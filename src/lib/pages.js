@@ -33,6 +33,8 @@ function helmetOptions(cfg = config) {
 function buildAdminHtml(cfg = config) {
   return fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
     .replace('<link rel="manifest" href="/manifest.webmanifest">', `<link rel="manifest" href="${cfg.adminPath}/manifest.webmanifest">`)
+    // Fundo de mármore na Gestão (a página dos clientes mantém o verde liso)
+    .replace('<body>', '<body class="marble">')
     // A parte dos clientes começa escondida: assim não aparece por instantes antes de abrir a Gestão
     .replace('<section id="view-book" class="wrap view" aria-label="Marcação">', '<section id="view-book" class="wrap view" aria-label="Marcação" hidden>')
     // A frase sobre os dados é para os clientes; na área do barbeiro fica só o crédito

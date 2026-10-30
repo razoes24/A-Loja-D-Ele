@@ -55,9 +55,11 @@ test('página do barbeiro: a parte dos clientes começa escondida e o logótipo 
   const admin = buildAdminHtml({ adminPath: '/barbeiro' });
   assert.match(admin, /<section id="view-book"[^>]*\shidden>/);
   assert.match(admin, /<a class="brand" href="\/barbeiro">/);
+  assert.match(admin, /<body class="marble">/, 'fundo de mármore na área do barbeiro');
   assert.match(admin, /name="barber-page"/);
   assert.doesNotMatch(admin, /Os seus dados servem apenas/, 'sem a frase dos dados na área do barbeiro');
-  assert.match(admin, /Desenvolvido por/);
+  assert.match(admin, /Desenvolvido por <a href="mailto:pedro@razoes\.dev">pedro@razoes\.dev<\/a>/);
+  assert.ok(!/pedro\.razoes\.business/.test(admin) && !/pedro\.razoes\.business/.test(html), 'o email antigo já não aparece');
   assert.match(html, /Os seus dados servem apenas/, 'a página dos clientes mantém a frase');
   // A página pública não muda
   assert.doesNotMatch(html, /<section id="view-book"[^>]*\shidden>/);

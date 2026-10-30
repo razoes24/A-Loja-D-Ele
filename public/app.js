@@ -408,6 +408,8 @@
   function setView(view) {
     $('#view-book').hidden = view !== 'book';
     $('#view-admin').hidden = view !== 'admin';
+    // Fundo de mármore só na Gestão (e no pedido de palavra-passe da página do barbeiro)
+    document.body.classList.toggle('marble', view === 'admin' || IS_BARBER_PAGE);
     // A frase sobre os dados é só para os clientes: escondida enquanto a Gestão está no ecrã
     const privacy = $('#footer-privacy');
     if (privacy) privacy.hidden = view === 'admin';
