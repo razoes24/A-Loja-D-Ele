@@ -58,6 +58,7 @@ async function main() {
     `/optout  ${FN}/optout  200!`,
     `/privacidade  ${FN}/privacidade  200!`,
     `${config.adminPath}  ${config.adminPath}/index.html  200`,
+    '/marcar  /marcar.html  200',
     '',
   ].join('\n'));
 
@@ -65,6 +66,7 @@ async function main() {
   fs.writeFileSync(path.join(DIST, '_headers'), [
     '/*', sec,
     '/sw.js', '  Cache-Control: no-cache', '  Service-Worker-Allowed: /',
+    '/marcar', '  Cache-Control: no-cache',
     '/fonts/*', '  Cache-Control: public, max-age=2592000, immutable',
     `${config.adminPath}`, '  X-Robots-Tag: noindex, nofollow', '  Cache-Control: no-store',
     `${config.adminPath}/*`, '  X-Robots-Tag: noindex, nofollow', '  Cache-Control: no-store',

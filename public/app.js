@@ -80,8 +80,11 @@
   /* ================================================================
      ÁREA DO CLIENTE
      ================================================================ */
-  const state = { config: null, services: [], client: null, service: null, date: null, time: null, month: null, step: 1, slotMessage: null };
-  const STEPS = 6;
+  // service: os serviços escolhidos, juntos ({ ids, name, durationMin, priceCents, priceLabel })
+  // manage: o cliente abriu o link do email para mudar ou cancelar ({ token, booking, rescheduling })
+  const state = { config: null, services: [], picked: [], service: null, date: null, time: null, month: null, step: 1, slotMessage: null, manage: null };
+  const STEPS = 5;
+  const MAX_PICK = 2;
 
   /** Mostra um passo. push=true acrescenta-o ao histórico, para o "voltar" do telemóvel funcionar. */
   function goStep(n, { focus = true, push = true } = {}) {
@@ -108,91 +111,55 @@
   /** Mostra o passo pedido pelo histórico, recuando se faltar informação para ele. */
   function showStepFromHistory(n) {
     if (state.step === STEPS) { startNewBooking({ push: false }); return; }
-    if (n >= 2 && !state.client) n = 1;
-    if (n >= 3 && !state.service) n = 2;
-    if (n >= 4 && !state.date) n = 3;
-    if (n >= 5 && !state.time) n = 4;
-    if (n >= STEPS) n = 5;
+    if (n >= 2 && !state.service) n = 1;
+    if (n >= 3 && !state.date) n = 2;
+    if (n >= 4 && !state.time) n = 3;
+    if (n >= STEPS) n = 4;
     goStep(n, { push: false });
-    if (n === 3) renderCalendar();
-    if (n === 4) loadSlots();
-    if (n === 5) renderReview();
+    if (n === 2) renderCalendar();
+    if (n === 3) loadSlots();
+    if (n === 4) renderReview();
   }
 
   function goBack() {
     if (state.step > 1 && state.step < STEPS) history.back();
   }
 
+  const serviceLabel = (s) => `${s.name} · ${s.durationMin} min · ${s.priceLabel}`;
+
   function renderSummary(step) {
     const bar = $('#summary-bar');
     bar.replaceChildren();
-    bar.hidden = !(state.service && (step === 3 || step === 4));
+    bar.hidden = !(state.service && (step === 2 || step === 3));
     if (bar.hidden) return;
-    bar.append(el('span', { class: 'chip' }, `${state.service.name} · ${state.service.durationMin} min · ${state.service.priceLabel}`));
-    if (state.date && step === 4) bar.append(el('span', { class: 'chip' }, fmtLong(state.date)));
+    if (state.manage) bar.append(el('span', { class: 'chip chip-strong' }, 'A mudar a sua marcação'));
+    bar.append(el('span', { class: 'chip' }, serviceLabel(state.service)));
+    if (state.date && step === 3) bar.append(el('span', { class: 'chip' }, fmtLong(state.date)));
   }
 
-  /* ---------- Passo 1: dados do cliente ---------- */
-  function setFieldError(form, name, msg) {
-    const input = form.elements[name];
-    const err = $(`#e-${name}`);
-    if (err) err.textContent = msg || '';
-    if (input) {
-      if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
-    }
-  }
-
-  function clientValidate(form) {
-    const errors = {};
-    const name = form.elements.name.value.trim();
-    const email = form.elements.email.value.trim();
-    const phone = form.elements.phone.value.replace(/[\s\-.()]/g, '').replace(/^(\+351|00351)/, '');
-    if (name.length < 2) errors.name = 'Indique o seu nome (pelo menos 2 caracteres).';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) errors.email = 'Indique um email válido.';
-    if (!/^9\d{8}$/.test(phone)) errors.phone = 'Indique um telemóvel português válido (9 dígitos, começa por 9).';
-    if (!form.elements.consent.checked) errors.consent = 'É necessário aceitar para continuar.';
-    return errors;
-  }
-
-  function submitClient(ev) {
-    ev.preventDefault();
-    const form = ev.currentTarget;
-    ['name', 'email', 'phone', 'consent'].forEach((f) => setFieldError(form, f, ''));
-    const errors = clientValidate(form);
-    if (Object.keys(errors).length) {
-      for (const [f, m] of Object.entries(errors)) setFieldError(form, f, m);
-      form.elements[Object.keys(errors)[0]].focus();
-      return;
-    }
-    const f = form.elements;
-    state.client = {
-      name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
-      consent: f.consent.checked, website: f.website.value,
-    };
-    $('#s2-title').textContent = `Olá, ${state.client.name.split(' ')[0]}! Que serviço deseja?`;
-    goStep(2);
-  }
-
-  /* ---------- Passo 2: serviço ---------- */
+  /* ---------- Passo 1: serviço (até dois) ---------- */
   async function loadServices() {
     const box = $('#services');
     try {
       const { services } = await api('/api/services');
       state.services = services;
+      state.picked = state.picked.filter((p) => services.some((s) => s.id === p.id));
       box.replaceChildren();
       if (!services.length) {
         box.append(el('div', { class: 'empty' }, el('strong', {}, 'Sem serviços disponíveis'), 'Volte a tentar mais tarde.'));
       }
       for (const s of services) {
         box.append(el('button', {
-          type: 'button', class: 'service', 'aria-pressed': 'false',
+          type: 'button', class: 'service', 'aria-pressed': 'false', dataset: { id: s.id },
           'aria-label': `${s.name}, ${s.durationMin} minutos, ${s.priceLabel}`,
-          onclick: () => chooseService(s),
+          onclick: () => toggleService(s),
         },
         el('span', { class: 'service-name' }, s.name),
         el('span', { class: 'service-meta' }, `${s.durationMin} min`),
-        el('span', { class: 'service-price' }, s.priceLabel)));
+        el('span', { class: 'service-price' }, s.priceLabel),
+        el('span', { class: 'service-check', 'aria-hidden': 'true' })));
       }
+      syncPicked();
     } catch (e) {
       box.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, 'Não foi possível carregar os serviços'), e.message,
         el('p', {}, el('button', { type: 'button', class: 'btn btn-ghost btn-small', onclick: loadServices }, 'Tentar de novo'))));
@@ -201,18 +168,54 @@
     }
   }
 
-  function chooseService(s) {
-    state.service = s;
+  /** Vários serviços numa marcação: nome "A + B", durações e preços somados. */
+  function combine(list) {
+    const cents = list.reduce((t, s) => t + s.priceCents, 0);
+    return {
+      ids: list.map((s) => s.id), name: list.map((s) => s.name).join(' + '),
+      durationMin: list.reduce((t, s) => t + s.durationMin, 0), priceCents: cents, priceLabel: fmtPrice(cents),
+    };
+  }
+
+  function toggleService(s) {
+    const i = state.picked.findIndex((p) => p.id === s.id);
+    if (i >= 0) state.picked.splice(i, 1);
+    else if (state.picked.length >= MAX_PICK) {
+      toast(`Pode escolher no máximo ${MAX_PICK} serviços. Toque num dos escolhidos para o tirar.`);
+      return;
+    } else state.picked.push(s);
+    syncPicked();
+  }
+
+  /** Marca os serviços escolhidos e mostra a barra "Continuar" com o total. */
+  function syncPicked() {
+    $$('#services .service').forEach((b) => {
+      b.setAttribute('aria-pressed', String(state.picked.some((p) => String(p.id) === b.dataset.id)));
+    });
+    const bar = $('#svc-bar');
+    bar.hidden = !state.picked.length;
+    if (!state.picked.length) return;
+    const c = combine(state.picked);
+    $('#svc-bar-text').replaceChildren(el('strong', {}, c.name), el('span', {}, `${c.durationMin} min · ${c.priceLabel}`));
+  }
+
+  function continueWithServices() {
+    if (!state.picked.length) return;
+    state.service = combine(state.picked);
     state.date = null;
     state.time = null;
-    $$('#services .service').forEach((b, i) => b.setAttribute('aria-pressed', String(state.services[i] === s)));
     const [y, m] = parts(state.config.today);
     state.month = { y, m };
-    goStep(3);
+    goStep(2);
     renderCalendar();
   }
 
-  /* ---------- Passo 3: dia ---------- */
+  /** Dias/horas livres: para uma marcação nova, ou (ao remarcar) sem contar a própria marcação. */
+  const availUrl = (what, query) => (state.manage
+    ? `/api/manage/${encodeURIComponent(state.manage.token)}/${what}?${query}`
+    : `/api/availability/${what}?serviceIds=${state.service.ids.join(',')}&${query}`);
+
+  /* ---------- Passo 2: dia ---------- */
   async function renderCalendar() {
     const { y, m } = state.month;
     const grid = $('#cal-grid');
@@ -233,7 +236,7 @@
     let avail = {};
     if (from <= to) {
       try {
-        const { days } = await api(`/api/availability/days?serviceId=${state.service.id}&from=${from}&to=${to}`);
+        const { days } = await api(availUrl('days', `from=${from}&to=${to}`));
         avail = Object.fromEntries(days.map((d) => [d.date, d]));
       } catch (e) {
         grid.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, 'Erro ao carregar o calendário'), e.message));
@@ -282,11 +285,11 @@
   function chooseDate(ds) {
     state.date = ds;
     state.time = null;
-    goStep(4);
+    goStep(3);
     loadSlots();
   }
 
-  /* ---------- Passo 4: hora ---------- */
+  /* ---------- Passo 3: hora ---------- */
   async function loadSlots() {
     const box = $('#slots');
     const message = state.slotMessage;
@@ -294,8 +297,10 @@
     $('#slots-date').textContent = `${fmtLong(state.date)} · ${state.service.name} (${state.service.durationMin} min)`;
     box.setAttribute('aria-busy', 'true');
     box.replaceChildren(el('p', { class: 'muted loading' }, 'A procurar horas livres…'));
+    // Ao remarcar: a hora atual aparece assinalada (e não se pode escolher, porque é a mesma)
+    const current = state.manage && state.manage.booking && state.manage.booking.date === state.date ? state.manage.booking.time : null;
     try {
-      const { slots } = await api(`/api/availability/slots?serviceId=${state.service.id}&date=${state.date}`);
+      const { slots } = await api(availUrl('slots', `date=${state.date}`));
       box.replaceChildren();
       if (message) box.append(el('p', { class: 'form-error slot-group-label', role: 'alert' }, message));
       if (!slots.length) {
@@ -307,7 +312,9 @@
         if (!list.length) continue;
         box.append(el('p', { class: 'slot-group-label' }, label));
         for (const t of list) {
-          box.append(el('button', { type: 'button', class: 'slot', 'aria-pressed': 'false', onclick: () => chooseTime(t) }, t));
+          box.append(t === current
+            ? el('button', { type: 'button', class: 'slot slot-current', disabled: true, 'aria-label': `${t}, a sua hora atual` }, t, el('small', {}, 'atual'))
+            : el('button', { type: 'button', class: 'slot', 'aria-pressed': 'false', onclick: () => chooseTime(t) }, t));
         }
       }
     } catch (e) {
@@ -319,38 +326,85 @@
   }
 
   function chooseTime(t) {
+    if (state.manage) { confirmReschedule(t); return; }
     state.time = t;
-    goStep(5);
+    goStep(4);
     renderReview();
   }
 
-  /* ---------- Passo 5: confirmar ---------- */
+  /* ---------- Passo 4: dados do cliente e confirmação ---------- */
   function renderReview() {
     $('#booking-error').textContent = '';
-    const c = state.client;
     const s = state.service;
     $('#review-details').replaceChildren(
-      el('dt', {}, 'Serviço'), el('dd', {}, `${s.name} (${s.durationMin} min)`),
+      el('dt', {}, s.ids.length > 1 ? 'Serviços' : 'Serviço'), el('dd', {}, `${s.name} (${s.durationMin} min)`),
       el('dt', {}, 'Dia'), el('dd', {}, fmtLong(state.date)),
       el('dt', {}, 'Hora'), el('dd', {}, state.time),
       el('dt', {}, 'Preço'), el('dd', {}, s.priceLabel),
-      el('dt', {}, 'Nome'), el('dd', {}, c.name),
-      el('dt', {}, 'Telemóvel'), el('dd', {}, c.phone),
-      el('dt', {}, 'Email'), el('dd', {}, c.email),
     );
+    prefillClient();
   }
 
-  async function submitBooking() {
-    const btn = $('#booking-submit');
+  // Os dados ficam guardados só neste telemóvel, para a próxima marcação já vir preenchida
+  const CLIENT_KEY = 'bb_cliente';
+  function rememberClient(c) {
+    try { localStorage.setItem(CLIENT_KEY, JSON.stringify({ name: c.name, email: c.email, phone: c.phone })); } catch { /* sem armazenamento */ }
+  }
+  function prefillClient() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(CLIENT_KEY) || 'null'); } catch { saved = null; }
+    if (!saved || typeof saved !== 'object') return;
+    const f = $('#client-form').elements;
+    for (const k of ['name', 'email', 'phone']) if (!f[k].value && typeof saved[k] === 'string') f[k].value = saved[k];
+  }
+
+  function setFieldError(form, name, msg) {
+    const input = form.elements[name];
+    const err = $(`#e-${name}`);
+    if (err) err.textContent = msg || '';
+    if (input) {
+      if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    }
+  }
+
+  function clientValidate(form) {
+    const errors = {};
+    const name = form.elements.name.value.trim();
+    const email = form.elements.email.value.trim();
+    const phone = form.elements.phone.value.replace(/[\s\-.()]/g, '').replace(/^(\+351|00351)/, '');
+    if (name.length < 2) errors.name = 'Indique o seu nome (pelo menos 2 caracteres).';
+    if (!/^9\d{8}$/.test(phone)) errors.phone = 'Indique um telemóvel português válido (9 dígitos, começa por 9).';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) errors.email = 'Indique um email válido.';
+    if (!form.elements.consent.checked) errors.consent = 'É necessário aceitar para continuar.';
+    return errors;
+  }
+
+  async function submitBooking(ev) {
+    ev.preventDefault();
+    const form = $('#client-form');
+    ['name', 'email', 'phone', 'consent'].forEach((f) => setFieldError(form, f, ''));
     $('#booking-error').textContent = '';
+    const errors = clientValidate(form);
+    if (Object.keys(errors).length) {
+      for (const [f, m] of Object.entries(errors)) setFieldError(form, f, m);
+      form.elements[Object.keys(errors)[0]].focus();
+      return;
+    }
+    const f = form.elements;
+    const client = {
+      name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
+      consent: f.consent.checked, website: f.website.value,
+    };
+    const btn = $('#booking-submit');
     btn.disabled = true;
     btn.textContent = 'A confirmar…';
     try {
-      const { booking, calendar } = await api('/api/bookings', {
+      const r = await api('/api/bookings', {
         method: 'POST',
-        body: { serviceId: state.service.id, date: state.date, time: state.time, ...state.client },
+        body: { serviceIds: state.service.ids, date: state.date, time: state.time, ...client },
       });
-      showConfirmation(booking, calendar);
+      rememberClient(client);
+      showConfirmation(r.booking, r.calendar, r.manageToken);
     } catch (e) {
       if (e.status === 409) {
         // A hora foi ocupada entretanto: volta às horas, já atualizadas
@@ -358,14 +412,9 @@
         state.slotMessage = e.message;
         history.back();
       } else if (e.data && e.data.fields) {
-        const form = $('#client-form');
-        const fields = Object.entries(e.data.fields).filter(([f]) => ['name', 'email', 'phone', 'consent'].includes(f));
-        if (fields.length) {
-          for (const [f, m] of fields) setFieldError(form, f, m);
-          goStep(1);
-        } else {
-          $('#booking-error').textContent = e.message;
-        }
+        const fields = Object.entries(e.data.fields).filter(([k]) => ['name', 'email', 'phone', 'consent'].includes(k));
+        if (fields.length) for (const [k, m] of fields) setFieldError(form, k, m);
+        else $('#booking-error').textContent = e.message;
       } else {
         $('#booking-error').textContent = e.message;
       }
@@ -375,8 +424,8 @@
     }
   }
 
-  /* ---------- Passo 6: feito ---------- */
-  function showConfirmation(b, calendar) {
+  /* ---------- Passo 5: feito ---------- */
+  function showConfirmation(b, calendar, manageToken) {
     // Botões "Guardar no calendário" (Google e iPhone/Outlook); no Android o Google aparece primeiro
     $('#cal-add').hidden = !calendar;
     if (calendar) {
@@ -384,8 +433,9 @@
       $('#cal-ics').href = calendar.ics;
       if (/android/i.test(navigator.userAgent)) $('#cal-add-btns').prepend($('#cal-google'));
     }
+    $('#manage-link').href = manageToken ? `/marcar?gerir=${encodeURIComponent(manageToken)}` : '/marcar';
     $('#confirm-details').replaceChildren(
-      el('dt', {}, 'Serviço'), el('dd', {}, b.serviceName),
+      el('dt', {}, b.items && b.items.length > 1 ? 'Serviços' : 'Serviço'), el('dd', {}, b.serviceName),
       el('dt', {}, 'Dia'), el('dd', {}, `${b.weekday}, ${b.dateLabel}`),
       el('dt', {}, 'Hora'), el('dd', {}, `${b.time} – ${b.endTime}`),
       el('dt', {}, 'Preço'), el('dd', {}, b.priceLabel),
@@ -393,11 +443,110 @@
     goStep(STEPS);
   }
 
-  /** Nova marcação: mantém os dados do cliente e recomeça na escolha do serviço. */
+  /** Nova marcação: recomeça na escolha do serviço (os dados do cliente ficam no formulário). */
   function startNewBooking({ push = true } = {}) {
+    state.service = null; state.date = null; state.time = null; state.picked = [];
+    syncPicked();
+    goStep(1, { push });
+  }
+
+  /* ---------- O cliente gere a marcação pelo link do email (/marcar?gerir=…) ---------- */
+  async function openManage(token) {
+    state.manage = { token, booking: null, rescheduling: false };
+    history.replaceState({ manage: true }, '');
+    setView('manage');
+    try {
+      const { booking } = await api(`/api/manage/${encodeURIComponent(token)}`);
+      state.manage.booking = booking;
+      renderManage();
+    } catch (e) {
+      $('#mg-eyebrow').textContent = 'Link inválido';
+      $('#mg-title').textContent = 'Marcação não encontrada';
+      $('#mg-note').textContent = e.status === 404
+        ? 'O link pode estar incompleto ou a marcação já não existe. Se precisar, contacte a barbearia.' : e.message;
+      $('#mg-new').hidden = false;
+    }
+  }
+
+  function renderManage(message) {
+    const b = state.manage.booking;
+    if (!b) return;
+    const cancelled = b.status !== 'confirmed';
+    const h = b.changeHours;
+    $('#mg-eyebrow').textContent = cancelled ? 'Marcação cancelada' : b.past ? 'Marcação passada' : 'A sua marcação';
+    $('#mg-title').textContent = cancelled ? 'Esta marcação foi cancelada' : `Olá, ${b.firstName}!`;
+    const details = $('#mg-details');
+    details.hidden = false;
+    details.classList.toggle('is-cancelled', cancelled);
+    details.replaceChildren(
+      el('dt', {}, b.items && b.items.length > 1 ? 'Serviços' : 'Serviço'), el('dd', {}, b.serviceName),
+      el('dt', {}, 'Dia'), el('dd', {}, `${b.weekday}, ${b.dateLabel}`),
+      el('dt', {}, 'Hora'), el('dd', {}, `${b.time} – ${b.endTime}`),
+      el('dt', {}, 'Preço'), el('dd', {}, b.priceLabel),
+    );
+    $('#mg-note').textContent = message || (cancelled ? 'O horário ficou livre. Se quiser, faça uma nova marcação.'
+      : b.past ? 'Esta marcação já passou.'
+        : b.canChange ? `Pode mudar a hora ou cancelar até ${h === 0 ? 'à hora da marcação' : h === 1 ? '1 hora antes' : `${h} horas antes`}.`
+          : 'Já não é possível mudar online, porque falta pouco tempo. Se precisar, contacte a barbearia.');
+    $('#mg-actions').hidden = !b.canChange;
+    $('#mg-new').hidden = !(cancelled || b.past);
+    $('#mg-error').textContent = '';
+  }
+
+  function showManage(message) {
+    state.manage.rescheduling = false;
     state.service = null; state.date = null; state.time = null;
-    $$('#services .service').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-    goStep(state.client ? 2 : 1, { push });
+    setView('manage');
+    renderManage(message);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function cancelFromManage() {
+    const b = state.manage.booking;
+    const ok = await askConfirm({
+      title: 'Cancelar a marcação?',
+      text: `${b.serviceName} · ${b.weekday}, ${b.dateLabel} às ${b.time}. O horário fica livre para outra pessoa.`,
+      ok: 'Sim, cancelar',
+    });
+    if (!ok) return;
+    try {
+      const { booking } = await api(`/api/manage/${encodeURIComponent(state.manage.token)}/cancel`, { method: 'POST' });
+      state.manage.booking = booking;
+      renderManage();
+      toast('Marcação cancelada.');
+    } catch (e) { $('#mg-error').textContent = e.message; }
+  }
+
+  function startReschedule() {
+    const b = state.manage.booking;
+    state.manage.rescheduling = true;
+    state.service = { ids: b.serviceIds, name: b.serviceName, durationMin: b.durationMin, priceCents: b.priceCents, priceLabel: b.priceLabel };
+    state.date = null;
+    state.time = null;
+    const [y, m] = parts(b.date >= state.config.today ? b.date : state.config.today);
+    state.month = { y, m };
+    setView('book');
+    goStep(2);
+    renderCalendar();
+  }
+
+  async function confirmReschedule(t) {
+    const b = state.manage.booking;
+    const ok = await askConfirm({
+      title: 'Mudar a marcação?',
+      text: `De ${b.weekday}, ${b.dateLabel} às ${b.time} para ${fmtLong(state.date)} às ${t}.`,
+      ok: 'Sim, mudar', danger: false,
+    });
+    if (!ok) return;
+    try {
+      const { booking } = await api(`/api/manage/${encodeURIComponent(state.manage.token)}/reschedule`, { method: 'POST', body: { date: state.date, time: t } });
+      state.manage.booking = booking;
+      history.pushState({ manage: true }, '');
+      showManage('Feito: a marcação mudou. Enviámos a confirmação para o seu email.');
+      toast('Marcação mudada.');
+    } catch (e) {
+      if (e.status === 409) { state.slotMessage = e.message; loadSlots(); } else toast(e.message, true);
+    }
   }
 
   /* ================================================================
@@ -407,9 +556,12 @@
 
   function setView(view) {
     $('#view-book').hidden = view !== 'book';
+    $('#view-manage').hidden = view !== 'manage';
     $('#view-admin').hidden = view !== 'admin';
-    // Fundo de mármore só na Gestão (e no pedido de palavra-passe da página do barbeiro)
-    document.body.classList.toggle('marble', view === 'admin' || IS_BARBER_PAGE);
+    // Fundo de mármore só na Gestão (e no pedido de palavra-passe da página do barbeiro); os clientes têm o fundo claro
+    const marble = view === 'admin' || IS_BARBER_PAGE;
+    document.body.classList.toggle('marble', marble);
+    document.body.classList.toggle('light', !marble);
     // A frase sobre os dados é só para os clientes: escondida enquanto a Gestão está no ecrã
     const privacy = $('#footer-privacy');
     if (privacy) privacy.hidden = view === 'admin';
@@ -417,7 +569,7 @@
       if (t.dataset.view === view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     if (view === 'admin') { showPanel(currentPanel || 'agenda'); }
-    else if (state.service && !$('#step-3').hidden) renderCalendar();
+    else if (view === 'book' && state.service && !$('#step-2').hidden) renderCalendar();
     updateBackButton();
     $('#main').focus({ preventScroll: true });
   }
@@ -430,6 +582,8 @@
     csrfToken = on ? token : null;
     $('#main-tabs').hidden = !on;
     if (!on) { adm.knownIds = null; adm.newIds.clear(); currentPanel = 'agenda'; } // ao voltar a entrar, abre na Agenda
+    // Link do cliente para gerir a marcação: fica sempre nessa página, mesmo com sessão do barbeiro aberta
+    if (state.manage && !IS_BARBER_PAGE) { $('#main-tabs').hidden = true; return; }
     if (!on && IS_BARBER_PAGE) {
       // Página do barbeiro sem sessão: só o pedido de palavra-passe
       $('#view-book').hidden = true;
@@ -511,7 +665,7 @@
       if (t.dataset.panel === name) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     $$('#view-admin .panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
-    ({ agenda: loadAgenda, manual: initManual, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, emails: loadEmails, billing: () => { setBillingView('summary'); loadBilling(); }, settings: loadWaReviewsToggle })[name]();
+    ({ agenda: loadAgenda, manual: initManual, clients: loadClients, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, emails: loadEmails, billing: () => { setBillingView('summary'); loadBilling(); }, settings: loadWaReviewsToggle })[name]();
     window.scrollTo(0, 0);
   }
 
@@ -997,11 +1151,12 @@
         const hpx = (it.e - it.s) * WK_PPM;
         col.append(el('button', {
           type: 'button',
-          class: `wk-bk${b.source === 'online' ? ' online' : ''}${b.ended ? ' done' : ''}${adm.newIds.has(b.id) ? ' new' : ''}${hpx < 46 ? ' compact' : ''}`,
+          class: `wk-bk${b.source === 'online' ? ' online' : ''}${b.ended ? ' done' : ''}${adm.newIds.has(b.id) ? ' new' : ''}${hpx < 46 ? ' compact' : ''}${b.noShow ? ' noshow' : ''}`,
           style: `top:${y(it.s) + 1}px;height:${Math.max(hpx - 2, 24)}px;left:calc(${(it.lane / it.n) * 100}% + 2px);width:calc(${100 / it.n}% - 4px)`,
-          'aria-label': `${b.time} a ${b.endTime}, ${b.customerName}, ${b.serviceName}`,
+          'aria-label': `${b.time} a ${b.endTime}, ${b.customerName}, ${b.serviceName}${b.noShow ? ', faltou' : ''}${b.clientNoShows ? `, cliente com ${b.clientNoShows} falta(s)` : ''}`,
           onclick: (ev) => { ev.stopPropagation(); openBookingDialog(b); },
-        }, el('b', {}, b.customerName), el('span', { class: 'wk-t' }, `${b.time}–${b.endTime}${single && hpx < 66 ? ` · ${b.serviceName}` : ''}`),
+        }, b.clientNoShows ? el('i', { class: 'wk-warn', title: `Cliente com ${b.clientNoShows} falta(s)`, 'aria-hidden': 'true' }, '⚠') : null,
+        el('b', {}, b.customerName), el('span', { class: 'wk-t' }, `${b.time}–${b.endTime}${single && hpx < 66 ? ` · ${b.serviceName}` : ''}`),
           hpx >= 66 ? el('span', { class: 'wk-s' }, single ? `${b.serviceName} · ${b.priceLabel}` : b.serviceName) : null));
       }
 
@@ -1124,18 +1279,46 @@
     // Depois do serviço: pedir avaliação no Google por WhatsApp
     if (adm.waReviews && b.ended && b.whatsapp && b.whatsapp.review) actions.append(reviewLink(b));
     actions.append(el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => startEdit(b) }, 'Editar'));
+    if (b.clientId) actions.append(el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => openClientFromAgenda(b.clientId) }, 'Ficha'));
+    // Depois da hora marcada: registar que o cliente faltou (ou desfazer)
+    if (b.started) {
+      actions.append(b.noShow
+        ? el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => markNoShow(b, false) }, 'Afinal veio')
+        : el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => markNoShow(b, true) }, 'Faltou'));
+    }
     if (!b.ended) actions.append(el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => cancelBooking(b) }, 'Apagar'));
-    return el('article', { class: `bk${isNew ? ' bk-new' : ''}${b.ended ? ' bk-done' : ''}` },
+    // Faltas noutras marcações do mesmo cliente (sem contar esta)
+    const otherNoShows = b.clientNoShows - (b.noShow ? 1 : 0);
+    return el('article', { class: `bk${isNew ? ' bk-new' : ''}${b.ended ? ' bk-done' : ''}${b.noShow ? ' bk-noshow' : ''}` },
       el('div', { class: 'bk-time' }, b.time, el('small', {}, `até ${b.endTime}`), el('small', {}, `${b.durationMin} min`)),
       el('div', { class: 'bk-main' },
         el('p', { class: 'bk-name' }, b.customerName,
           el('span', { class: `badge badge-${b.source}` }, b.source === 'online' ? 'online' : 'manual'),
-          b.forcedOverlap ? el('span', { class: 'badge badge-warn' }, 'forçada') : null),
+          b.forcedOverlap ? el('span', { class: 'badge badge-warn' }, 'forçada') : null,
+          b.noShow ? el('span', { class: 'badge badge-warn' }, 'faltou') : null),
+        otherNoShows > 0 ? el('p', { class: 'bk-line bk-warn' }, `⚠ Este cliente já faltou ${otherNoShows === 1 ? '1 vez' : `${otherNoShows} vezes`}`) : null,
         el('p', { class: 'bk-line' }, `${b.serviceName} · ${b.priceLabel}`),
         b.customerPhone ? el('p', { class: 'bk-line' }, '☎ ', el('a', { href: `tel:+351${b.customerPhone}` }, b.customerPhone)) : null,
         b.customerEmail ? el('p', { class: 'bk-line' }, '✉ ', b.customerEmail) : null,
         b.notes ? el('p', { class: 'bk-line' }, `Notas: ${b.notes}`) : null),
       actions);
+  }
+
+  async function markNoShow(b, on) {
+    if (on) {
+      const ok = await askConfirm({
+        title: 'O cliente faltou?',
+        text: `${b.customerName} · ${b.serviceName} · ${b.dateLabel} às ${b.time}. Não conta na faturação e aparece um aviso nas próximas marcações deste cliente.`,
+        ok: 'Sim, faltou',
+      });
+      if (!ok) return;
+    }
+    try {
+      await api(`/api/admin/bookings/${b.id}/no-show`, { method: on ? 'POST' : 'DELETE' });
+      closeBookingDialog();
+      toast(on ? 'Falta registada.' : 'Falta retirada.');
+      loadAgenda({ silent: true });
+    } catch (e) { toast(e.message, true); }
   }
 
   /* ---------- Pedidos de avaliação por WhatsApp ---------- */
@@ -1253,7 +1436,7 @@
       notifPage = r.page;
       if (!notifications.length) { box.replaceChildren(el('p', { class: 'muted small' }, 'Ainda sem notificações.')); return; }
       const STATUS = { sent: 'enviado', failed: 'falhou', console: 'só consola' };
-      const KIND = { new_booking: 'Nova marcação → barbeiro', review_request: 'Pedido de review', test: 'Teste de notificação' };
+      const KIND = { new_booking: 'Nova marcação → barbeiro', review_request: 'Pedido de review', test: 'Teste de notificação', client_cancel: 'Cliente cancelou', client_reschedule: 'Cliente mudou a hora', confirm: 'Confirmação ao cliente', reminder: 'Lembrete ao cliente' };
       const CHANNEL = { whatsapp: 'WhatsApp', email: 'email', push: 'app' };
       box.replaceChildren(el('table', {},
         el('thead', {}, el('tr', {}, el('th', {}, 'Quando'), el('th', {}, 'Tipo'), el('th', {}, 'Estado'))),
@@ -1280,8 +1463,12 @@
     try {
       const services = (await ensureAdminServices()).filter((s) => s.active);
       const prev = sel.value;
-      sel.replaceChildren(...services.map((s) => el('option', { value: s.id }, `${s.name} (${s.durationMin} min · ${s.priceLabel})`)));
+      const prev2 = $('#m-service2').value;
+      const options = () => services.map((s) => el('option', { value: s.id }, `${s.name} (${s.durationMin} min · ${s.priceLabel})`));
+      sel.replaceChildren(...options());
+      $('#m-service2').replaceChildren(el('option', { value: '' }, 'Nenhum'), ...options());
       if (prev && services.some((s) => String(s.id) === prev)) sel.value = prev;
+      if (prev2 && services.some((s) => String(s.id) === prev2)) $('#m-service2').value = prev2;
     } catch (e) { toast(e.message, true); }
     if (adm.editing) fillEditForm(adm.editing);
     else if (adm.prefill) { $('#m-date').value = adm.prefill.date; $('#m-time').value = adm.prefill.time; }
@@ -1303,10 +1490,18 @@
     const f = $('#manual-form').elements;
     const sel = $('#m-service');
     // Serviço que entretanto foi desativado ou apagado: continua disponível para esta marcação
-    if (![...sel.options].some((o) => Number(o.value) === b.serviceId)) {
-      sel.prepend(el('option', { value: b.serviceId }, `${b.serviceName} (${b.durationMin} min · ${b.priceLabel})`));
+    const first = b.items && b.items[0] ? b.items[0] : { name: b.serviceName, durationMin: b.durationMin, priceLabel: b.priceLabel };
+    if (![...sel.options].some((o) => Number(o.value) === b.serviceIds[0])) {
+      sel.prepend(el('option', { value: b.serviceIds[0] }, `${first.name} (${first.durationMin} min · ${first.priceLabel})`));
     }
-    sel.value = String(b.serviceId);
+    sel.value = String(b.serviceIds[0]);
+    // Segundo serviço da marcação (se tiver); um serviço entretanto desativado continua disponível
+    const sel2 = $('#m-service2');
+    const second = b.items && b.items[1] ? { id: b.serviceIds[1], ...b.items[1] } : null;
+    if (second && ![...sel2.options].some((o) => Number(o.value) === second.id)) {
+      sel2.append(el('option', { value: second.id }, `${second.name} (${second.durationMin} min · ${second.priceLabel})`));
+    }
+    sel2.value = second ? String(second.id) : '';
     f.date.value = b.date;
     f.time.value = b.time;
     f.name.value = b.customerName || '';
@@ -1329,19 +1524,19 @@
     if (!adm.editing) return;
     adm.editing = null;
     const f = $('#manual-form').elements;
-    ['name', 'phone', 'email', 'notes', 'time'].forEach((k) => { f[k].value = ''; });
+    ['name', 'phone', 'email', 'notes', 'time', 'serviceId2'].forEach((k) => { f[k].value = ''; });
     $('#manual-error').textContent = '';
     applyManualMode();
   }
 
   async function loadManualSlots() {
     const box = $('#m-slots');
-    const serviceId = $('#m-service').value;
+    const ids = manualServiceIds();
     const date = $('#m-date').value;
-    if (!serviceId || !date) { box.replaceChildren(); return; }
+    if (!ids.length || !date) { box.replaceChildren(); return; }
     box.replaceChildren(el('p', { class: 'muted loading small' }, 'A carregar…'));
     try {
-      const { slots } = await api(`/api/availability/slots?serviceId=${serviceId}&date=${date}`);
+      const { slots } = await api(`/api/availability/slots?serviceIds=${ids.join(',')}&date=${date}`);
       box.replaceChildren();
       if (!slots.length) { box.append(el('p', { class: 'muted small slots-note' }, 'Sem horas livres online neste dia. Pode escrever uma hora acima e forçar.')); return; }
       for (const t of slots) {
@@ -1356,6 +1551,11 @@
     } catch (e) { box.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
   }
 
+  /** Serviço e (opcional) segundo serviço do formulário, sem repetir. */
+  function manualServiceIds() {
+    return [...new Set([$('#m-service').value, $('#m-service2').value].filter(Boolean).map(Number))];
+  }
+
   async function submitManual(ev, force = false) {
     if (ev) ev.preventDefault();
     const form = $('#manual-form');
@@ -1364,7 +1564,7 @@
     if (f.name.value.trim().length < 2) { $('#manual-error').textContent = 'Indique o nome do cliente.'; f.name.focus(); return; }
     if (!f.date.value || !f.time.value) { $('#manual-error').textContent = 'Indique o dia e a hora.'; return; }
     const body = {
-      serviceId: Number(f.serviceId.value), date: f.date.value, time: f.time.value.slice(0, 5),
+      serviceIds: manualServiceIds(), date: f.date.value, time: f.time.value.slice(0, 5),
       name: f.name.value, phone: f.phone.value, email: f.email.value, notes: f.notes.value, force,
     };
     const editing = adm.editing;
@@ -1378,7 +1578,7 @@
       }
       const { booking } = await api('/api/admin/bookings', { method: 'POST', body });
       toast(`Marcação guardada: ${booking.customerName}, ${booking.dateLabel} às ${booking.time}.`);
-      ['name', 'phone', 'email', 'notes', 'time'].forEach((k) => { f[k].value = ''; });
+      ['name', 'phone', 'email', 'notes', 'time', 'serviceId2'].forEach((k) => { f[k].value = ''; });
       loadManualSlots();
     } catch (e) {
       if (e.status === 409 && e.data && e.data.canForce) {
@@ -1392,6 +1592,90 @@
         $('#manual-error').textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message;
       }
     }
+  }
+
+  /* ---------- Clientes ---------- */
+  const cli = { q: '', shown: 20, data: null, timer: null };
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const daysAgo = (n) => (n <= 0 ? 'hoje' : n === 1 ? 'ontem' : n < 60 ? `há ${n} dias` : `há ${Math.round(n / 30)} meses`);
+
+  async function loadClients() {
+    $('#client-detail').hidden = true;
+    $('#clients-list-view').hidden = false;
+    const list = $('#clients-list');
+    if (!cli.data) list.replaceChildren(el('li', { class: 'muted loading' }, 'A carregar clientes…'));
+    try {
+      cli.data = await api(`/api/admin/clients?q=${encodeURIComponent(cli.q)}`);
+      cli.shown = 20;
+      renderClients();
+    } catch (e) { list.replaceChildren(el('li', { class: 'form-error' }, e.message)); }
+  }
+
+  function renderClients() {
+    const d = cli.data;
+    $('#clients-count').textContent = cli.q ? `${d.count} de ${plural(d.total, 'cliente', 'clientes')}` : plural(d.total, 'cliente', 'clientes');
+    const items = d.clients.slice(0, cli.shown);
+    $('#clients-list').replaceChildren(...(items.length ? items.map((c) => el('li', {},
+      el('button', { type: 'button', class: 'client-row', onclick: () => openClient(c.id) },
+        el('span', { class: 'client-main' },
+          el('strong', {}, c.name, c.noShows ? el('span', { class: 'badge badge-warn' }, `⚠ ${plural(c.noShows, 'falta', 'faltas')}`) : null),
+          el('span', { class: 'muted small' }, [c.phone, c.usualService].filter(Boolean).join(' · ') || c.email || '')),
+        el('span', { class: 'client-side' },
+          el('span', { class: 'client-visits' }, plural(c.visits, 'visita', 'visitas')),
+          el('span', { class: 'muted small' }, c.nextVisit ? `marcado ${c.nextVisitLabel.slice(0, 5)}` : c.lastVisit ? daysAgo(c.daysSinceLastVisit) : 'ainda não veio')))))
+      : [el('li', { class: 'empty' }, el('strong', {}, cli.q ? 'Nenhum cliente encontrado' : 'Ainda sem clientes'),
+        cli.q ? 'Experimente outro nome ou número.' : 'Os clientes aparecem aqui à medida que marcam.')]));
+    $('#clients-more').hidden = d.clients.length <= cli.shown;
+  }
+
+  /** Ficha do cliente: contactos, visitas, faltas e todas as marcações. */
+  async function openClient(id) {
+    const box = $('#client-detail');
+    $('#clients-list-view').hidden = true;
+    box.hidden = false;
+    const back = () => el('button', { type: 'button', class: 'btn btn-small btn-ghost client-back', onclick: closeClient }, '‹ Todos os clientes');
+    box.replaceChildren(back(), el('p', { class: 'muted loading' }, 'A carregar…'));
+    window.scrollTo(0, 0);
+    try {
+      const { client: c, bookings } = await api(`/api/admin/clients/${encodeURIComponent(id)}`);
+      const STATUS = { done: 'feita', upcoming: 'marcada', cancelled: 'cancelada', no_show: 'faltou' };
+      const stat = (n, label) => el('div', { class: 'client-stat' }, el('strong', {}, n), el('span', {}, label));
+      box.replaceChildren(back(),
+        el('div', { class: 'card client-card' },
+          el('h2', { class: 'panel-title' }, c.name),
+          c.noShows ? el('p', { class: 'bk-line bk-warn' }, `⚠ Faltou ${c.noShows === 1 ? '1 vez' : `${c.noShows} vezes`}`) : null,
+          c.phone ? el('p', { class: 'bk-line' }, '☎ ', el('a', { href: `tel:+351${c.phone}` }, c.phone)) : null,
+          c.email ? el('p', { class: 'bk-line' }, '✉ ', c.email) : null,
+          el('div', { class: 'client-stats' },
+            stat(c.visits, c.visits === 1 ? 'visita' : 'visitas'),
+            stat(c.spentLabel, 'no total'),
+            stat(c.noShows, c.noShows === 1 ? 'falta' : 'faltas'),
+            stat(c.cancelled, c.cancelled === 1 ? 'cancelada' : 'canceladas')),
+          c.usualService ? el('p', { class: 'muted small client-fact' }, `Serviço habitual: ${c.usualService}`) : null,
+          c.lastVisit ? el('p', { class: 'muted small client-fact' }, `Última visita: ${c.lastVisitLabel} (${daysAgo(c.daysSinceLastVisit)})`) : null,
+          c.nextVisit ? el('p', { class: 'muted small client-fact' }, `Próxima marcação: ${c.nextVisitLabel}`) : null),
+        el('h3', { class: 'agenda-day-title' }, el('span', {}, 'Histórico'), el('span', {}, plural(bookings.length, 'marcação', 'marcações'))),
+        el('ul', { class: 'plain-list client-history' }, bookings.map((b) => el('li', { class: `hist-${b.status}` },
+          el('span', { class: 'hist-main' }, el('strong', {}, `${b.dateLabel} às ${b.time}`), el('span', { class: 'muted small' }, `${b.serviceName} · ${b.priceLabel}`),
+            b.notes ? el('span', { class: 'muted small' }, `Notas: ${b.notes}`) : null),
+          el('span', { class: `badge hist-badge hist-badge-${b.status}` }, STATUS[b.status] || b.status)))));
+    } catch (e) {
+      box.replaceChildren(back(), el('p', { class: 'form-error' }, e.message));
+    }
+  }
+
+  function closeClient() {
+    $('#client-detail').hidden = true;
+    $('#clients-list-view').hidden = false;
+    if (!cli.data) loadClients();
+    window.scrollTo(0, 0);
+  }
+
+  /** Da agenda para a ficha do cliente. */
+  function openClientFromAgenda(id) {
+    closeBookingDialog();
+    showPanel('clients');
+    openClient(id);
   }
 
   /* ---------- Bloqueios ---------- */
@@ -1671,7 +1955,7 @@
       box.append(
         el('div', { class: 'bill-total card' },
           el('div', {}, el('span', { class: 'bill-big' }, best.totalLabel), el('span', { class: 'muted small' }, `melhor ${unit}: ${best.longLabel.replace(/^Semana de /, '')}`)),
-          el('div', {}, el('span', { class: 'bill-big' }, c.avgLabel), el('span', { class: 'muted small' }, `média por ${unit} (completos)`))),
+          el('div', {}, el('span', { class: 'bill-big' }, c.avgLabel), el('span', { class: 'muted small' }, `média por ${unit} (desde o 1.º serviço)`))),
         el('h3', { class: 'bill-h' }, c.view === 'week' ? 'Melhores semanas' : 'Melhores meses'),
         el('ol', { class: 'bill-list chart-top' }, ...c.top.map((i, k) => el('li', {},
           el('span', {}, el('strong', {}, `${k + 1}. ${c.items[i].longLabel}`), el('span', { class: 'muted small' }, `${c.items[i].count} ${c.items[i].count === 1 ? 'serviço' : 'serviços'}`)),
@@ -1759,6 +2043,7 @@
       $('#st-advance').value = settings.maxAdvanceDays;
       $('#st-buffer').value = settings.bufferMinutes;
       $('#st-step').value = String(settings.slotStepMinutes);
+      $('#st-change').value = settings.clientChangeHours;
     } catch (e) { box.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
   }
 
@@ -1794,7 +2079,7 @@
     ev.preventDefault();
     $('#settings-error').textContent = '';
     try {
-      await api('/api/admin/settings', { method: 'PUT', body: { minNoticeMinutes: Number($('#st-notice').value), maxAdvanceDays: Number($('#st-advance').value), bufferMinutes: Number($('#st-buffer').value), slotStepMinutes: Number($('#st-step').value) } });
+      await api('/api/admin/settings', { method: 'PUT', body: { minNoticeMinutes: Number($('#st-notice').value), maxAdvanceDays: Number($('#st-advance').value), bufferMinutes: Number($('#st-buffer').value), slotStepMinutes: Number($('#st-step').value), clientChangeHours: Number($('#st-change').value) } });
       state.config = await api('/api/config');
       toast('Regras guardadas.');
     } catch (e) { $('#settings-error').textContent = e.message; }
@@ -1818,14 +2103,26 @@
       toast(e.message, true);
       state.config = { today: new Date().toISOString().slice(0, 10), maxDate: addDays(new Date().toISOString().slice(0, 10), 60), shopName: 'Barbearia' };
     }
-    history.replaceState({ step: 1 }, '');
-    goStep(1, { focus: false, push: false });
+    // Link do email (/marcar?gerir=…): página para o cliente mudar a hora ou cancelar
+    const gerir = !IS_BARBER_PAGE && new URLSearchParams(location.search).get('gerir');
+    if (gerir) openManage(gerir);
+    else {
+      history.replaceState({ step: 1 }, '');
+      goStep(1, { focus: false, push: false });
+    }
     loadServices();
     if ('serviceWorker' in navigator) swRegistration = navigator.serviceWorker.register('/sw.js').catch(() => null);
     handleDeepLink();
     checkSession();
 
-    window.addEventListener('popstate', (ev) => showStepFromHistory((ev.state && ev.state.step) || 1));
+    window.addEventListener('popstate', (ev) => {
+      const s = ev.state || {};
+      if (state.manage) {
+        if (s.manage || !state.manage.rescheduling) showManage(); else showStepFromHistory(s.step || 2);
+        return;
+      }
+      showStepFromHistory(s.step || 1);
+    });
     $('#back-btn').addEventListener('click', () => {
       if ($('#view-admin').hidden) { goBack(); return; }
       showPanel(currentPanel === 'settings' ? 'agenda' : 'settings');
@@ -1840,10 +2137,12 @@
         location.reload();
       });
     }
-    $('#client-form').addEventListener('submit', submitClient);
+    $('#client-form').addEventListener('submit', submitBooking);
+    $('#svc-continue').addEventListener('click', continueWithServices);
+    $('#mg-reschedule').addEventListener('click', startReschedule);
+    $('#mg-cancel').addEventListener('click', cancelFromManage);
     $('#cal-prev').addEventListener('click', () => shiftMonth(-1));
     $('#cal-next').addEventListener('click', () => shiftMonth(1));
-    $('#booking-submit').addEventListener('click', submitBooking);
     $('#book-again').addEventListener('click', () => startNewBooking());
 
     $('#push-enable').addEventListener('click', enablePush);
@@ -1889,6 +2188,12 @@
       if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) closeBookingDialog();
     });
     $('#m-service').addEventListener('change', loadManualSlots);
+    $('#m-service2').addEventListener('change', loadManualSlots);
+    $('#clients-q').addEventListener('input', (ev) => {
+      clearTimeout(cli.timer);
+      cli.timer = setTimeout(() => { cli.q = ev.target.value.trim(); loadClients(); }, 250);
+    });
+    $('#clients-more').addEventListener('click', () => { cli.shown += 20; renderClients(); });
     $('#m-date').addEventListener('change', loadManualSlots);
     $('#block-form').addEventListener('submit', submitBlock);
     $$('#block-form [name="kind"]').forEach((r) => r.addEventListener('change', syncBlockKind));

@@ -67,7 +67,7 @@ async function runReviewJob({ db, now = clock.now(), sendEmail = email.sendEmail
 
     // 2) Candidatos
     const candidates = await db.all(`SELECT * FROM bookings
-       WHERE review_email_sent = 0 AND status = 'confirmed' AND customer_email IS NOT NULL AND customer_email <> ''
+       WHERE review_email_sent = 0 AND status = 'confirmed' AND no_show = 0 AND customer_email IS NOT NULL AND customer_email <> ''
          AND end_at <= ? AND end_at >= ?
        ORDER BY end_at LIMIT ?`, dueBefore, tooLate, batchSize);
 

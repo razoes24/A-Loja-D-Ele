@@ -148,7 +148,8 @@ test('gráfico mensal: 12 meses, o último é o em curso; melhor mês e média d
   assert.equal(byKey['2026-08'].count, 0);
   assert.equal(c.bestIndex, 11);
   assert.deepEqual(c.top, [11, 10, 1]);
-  assert.equal(c.avgCents, Math.round((1200 + 1800) / 11), 'média dos 11 meses completos');
+  // Dezembro a setembro = 10 meses desde o 1.º serviço (jan-ago sem serviços contam como zero; novembro, antes do 1.º serviço, não)
+  assert.equal(c.avgCents, Math.round((1200 + 1800) / 10), 'média dos 10 meses desde o 1.º serviço');
 });
 
 test('gráfico semanal: 12 semanas de segunda a domingo, a atual no fim', async () => {

@@ -204,9 +204,16 @@ async function updateSettings(db, body = {}) {
     step = toInt(body.slotStepMinutes);
     if (![10, 15, 20, 30, 60].includes(step)) throw new HttpError(400, 'As horas podem ser oferecidas de 10, 15, 20, 30 ou 60 em 60 minutos.');
   }
+  // Até quantas horas antes o cliente pode cancelar/remarcar pelo link do email. Opcional.
+  let change = null;
+  if (body.clientChangeHours !== undefined && body.clientChangeHours !== '') {
+    change = toInt(body.clientChangeHours);
+    if (change === null || change < 0 || change > 168) throw new HttpError(400, 'Cancelar/remarcar online: entre 0 e 168 horas antes.');
+  }
   const up = 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value';
   await db.tx(async (t) => {
     await t.run(up, 'min_notice_minutes', String(notice));
+    if (change !== null) await t.run(up, 'client_change_hours', String(change));
     await t.run(up, 'max_advance_days', String(advance));
     if (buffer !== null) await t.run(up, 'buffer_minutes', String(buffer));
     if (step !== null) await t.run(up, 'slot_step_minutes', String(step));

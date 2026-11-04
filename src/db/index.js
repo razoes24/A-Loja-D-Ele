@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
   max_advance_days: '60',
   slot_step_minutes: '30',
   buffer_minutes: '0', // intervalo mínimo entre clientes (o barbeiro trabalha seguido)
+  client_change_hours: '2', // o cliente pode cancelar/remarcar pelo link até X horas antes
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -153,6 +154,13 @@ async function migrate(db) {
   for (const [c, def] of [['reminder_sent', 'INTEGER NOT NULL DEFAULT 0'], ['reminder_attempts', 'INTEGER NOT NULL DEFAULT 0'], ['reminder_sent_at', 'TEXT'], ['updated_at', 'TEXT']]) {
     if (!cols.has(c)) await db.run(`ALTER TABLE bookings ADD COLUMN ${c} ${def}`);
   }
+  // Vários serviços numa marcação, faltas e link do cliente para cancelar/remarcar
+  for (const [c, def] of [['services_json', 'TEXT'], ['no_show', 'INTEGER NOT NULL DEFAULT 0'], ['no_show_at', 'TEXT'], ['manage_token', 'TEXT']]) {
+    if (!cols.has(c)) await db.run(`ALTER TABLE bookings ADD COLUMN ${c} ${def}`);
+  }
+  await db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_manage_token ON bookings (manage_token)');
+  // Marcações futuras já existentes também ganham o link (os emails de lembrete passam a levá-lo)
+  await db.run("UPDATE bookings SET manage_token = lower(hex(randomblob(24))) WHERE manage_token IS NULL AND status = 'confirmed' AND start_at > ?", new Date().toISOString());
   const svcCols = new Set((await db.all('PRAGMA table_info(services)')).map((c) => c.name));
   if (!svcCols.has('deleted')) await db.run('ALTER TABLE services ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {

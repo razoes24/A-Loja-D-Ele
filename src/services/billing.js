@@ -5,6 +5,7 @@
 const { DateTime } = require('luxon');
 const time = require('../lib/time');
 const { HttpError } = require('../lib/validate');
+const { serviceItems } = require('./bookings');
 
 const RANGES = ['day', 'week', 'month', 'year', 'all'];
 const ROW_LIMIT = 500; // linhas mostradas no ecrã; o CSV leva todas
@@ -48,7 +49,8 @@ async function report(db, { range = 'month', date, now = new Date(), limit = ROW
   const anchor = date && time.isValidDate(date) ? date : today;
   const p = period(range, anchor);
 
-  const where = ["status = 'confirmed'", 'end_at <= ?'];
+  // Faltas não contam: o serviço não foi feito
+  const where = ["status = 'confirmed'", 'no_show = 0', 'end_at <= ?'];
   const args = [now.toISOString()];
   if (p.from) {
     where.push('start_at >= ?', 'start_at < ?');
@@ -57,9 +59,18 @@ async function report(db, { range = 'month', date, now = new Date(), limit = ROW
   const sql = `FROM bookings WHERE ${where.join(' AND ')}`;
 
   const total = await db.get(`SELECT COUNT(*) AS n, COALESCE(SUM(price_cents), 0) AS cents ${sql}`, ...args);
-  const byService = (await db.all(
-    `SELECT service_name AS name, COUNT(*) AS n, SUM(price_cents) AS cents ${sql} GROUP BY service_name ORDER BY cents DESC, n DESC`, ...args
-  )).map((r) => ({ name: r.name, count: r.n, totalCents: r.cents, totalLabel: money(r.cents) }));
+  // Por serviço: uma marcação com vários serviços (ex.: Corte + Barba) conta em cada um deles
+  const tally = new Map();
+  for (const r of await db.all(`SELECT service_id, service_name, duration_min, price_cents, services_json ${sql}`, ...args)) {
+    for (const s of serviceItems(r)) {
+      const x = tally.get(s.name) || { name: s.name, count: 0, totalCents: 0 };
+      x.count += 1;
+      x.totalCents += s.priceCents;
+      tally.set(s.name, x);
+    }
+  }
+  const byService = [...tally.values()].sort((a, b) => b.totalCents - a.totalCents || b.count - a.count)
+    .map((x) => ({ ...x, totalLabel: money(x.totalCents) }));
   const rows = (await db.all(
     `SELECT id, start_at, customer_name, service_name, duration_min, price_cents ${sql} ORDER BY start_at ${order === 'asc' ? 'ASC, id ASC' : 'DESC, id DESC'} LIMIT ?`, ...args, limit
   )).map((r) => {
@@ -128,7 +139,7 @@ async function chart(db, { view = 'month', now = new Date(), count = 12 } = {}) 
   }
   const byKey = new Map(items.map((x) => [x.key, Object.assign(x, { count: 0, totalCents: 0 })]));
   const rows = await db.all(
-    "SELECT start_at, price_cents FROM bookings WHERE status = 'confirmed' AND end_at <= ? AND start_at >= ? AND start_at < ?",
+    "SELECT start_at, price_cents FROM bookings WHERE status = 'confirmed' AND no_show = 0 AND end_at <= ? AND start_at >= ? AND start_at < ?",
     now.toISOString(), time.startOfLocalDay(items[0].from).toISOString(), time.startOfLocalDay(time.addDays(items[items.length - 1].to, 1)).toISOString()
   );
   for (const r of rows) {
@@ -139,7 +150,11 @@ async function chart(db, { view = 'month', now = new Date(), count = 12 } = {}) 
   items.forEach((x, i) => { x.isCurrent = i === items.length - 1; x.totalLabel = money(x.totalCents); });
   const max = Math.max(...items.map((x) => x.totalCents));
   const bestIndex = max > 0 ? items.findIndex((x) => x.totalCents === max) : -1;
-  const done = items.slice(0, -1); // períodos completos (o atual ainda não acabou)
+  // Média: só períodos completos desde o 1.º serviço. Os períodos antes dele não são "sem faturação", não existiam.
+  const oldest = await db.get("SELECT MIN(start_at) AS s FROM bookings WHERE status = 'confirmed' AND no_show = 0 AND end_at <= ?", now.toISOString());
+  const oldestDay = oldest && oldest.s ? time.toLocalParts(oldest.s).date : null;
+  const oldestKey = !oldestDay ? null : view === 'week' ? time.startOfWeek(oldestDay) : oldestDay.slice(0, 7);
+  const done = items.slice(0, -1).filter((x) => oldestKey !== null && x.key >= oldestKey); // o período atual ainda não acabou
   const avgCents = done.length ? Math.round(done.reduce((t, x) => t + x.totalCents, 0) / done.length) : 0;
   const top = items.map((x, i) => ({ i, x })).filter(({ x }) => x.totalCents > 0)
     .sort((a, b) => b.x.totalCents - a.x.totalCents || b.i - a.i).slice(0, 3).map(({ i }) => i);

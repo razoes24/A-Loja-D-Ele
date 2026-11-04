@@ -17,7 +17,8 @@ const KINDS = {
       '{servico} · {data_longa} às {hora}',
       '{morada}',
       '',
-      'Se precisar de alterar ou cancelar, contacte-nos: {contacto}.',
+      '{link_gerir}',
+      'Alguma dúvida? Contacte-nos: {contacto}.',
       '',
       'Até breve,',
       '{assinatura}',
@@ -34,7 +35,8 @@ const KINDS = {
       '{servico} · {data_longa} às {hora}',
       '{morada}',
       '',
-      'Se não puder vir, avise-nos, por favor: {contacto}.',
+      'Se não puder vir, cancele ou mude a hora aqui, por favor:',
+      '{link_gerir}',
       '',
       'Até já,',
       '{assinatura}',
@@ -74,6 +76,7 @@ const VARIABLES = [
   ['{contacto}', 'Contacto da barbearia'],
   ['{assinatura}', 'Assinatura (nome do barbeiro e da barbearia)'],
   ['{link_avaliacao}', 'Link para deixar avaliação no Google (só no pedido de avaliação)'],
+  ['{link_gerir}', 'Link para o cliente cancelar ou mudar a hora da marcação'],
 ];
 
 const REMINDER_HOURS = [2, 3, 6, 12, 24, 48];
@@ -181,6 +184,12 @@ function whenLabel(startIso, now = new Date()) {
   return `${time.WEEKDAYS_LONG[l.weekday]}, ${time.formatLongDate(l.date).replace(/^[^,]+,\s*/, '')} às ${l.time}`;
 }
 
+/** Página onde o cliente vê, cancela ou remarca a marcação (link nos emails). */
+function manageUrl(row, cfg = config) {
+  if (!row.manage_token || !/^https?:\/\//.test(cfg.baseUrl)) return '';
+  return `${cfg.baseUrl}/marcar?gerir=${encodeURIComponent(row.manage_token)}`;
+}
+
 /** Valores das variáveis para uma marcação (linha da BD). */
 function variablesFor(row, { now = new Date(), reviewUrl = config.googleReviewUrl, cfg = config } = {}) {
   const l = time.toLocalParts(row.start_at);
@@ -200,6 +209,7 @@ function variablesFor(row, { now = new Date(), reviewUrl = config.googleReviewUr
     contacto: cfg.shopContact || (cfg.replyTo ? 'basta responder a este email' : cfg.shopName),
     assinatura: cfg.barberName ? `${cfg.barberName}, ${cfg.shopName}` : cfg.shopName,
     link_avaliacao: reviewUrl || '',
+    link_gerir: manageUrl(row, cfg),
   };
 }
 
@@ -218,7 +228,8 @@ function render({ subject, body }, vars, { footer = null } = {}) {
     if (!used.length) return true;
     return line.replace(VAR_RE, (_, n) => value(n)).trim() !== '';
   });
-  const text = lines.map((line) => line.replace(VAR_RE, (_, n) => value(n))).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const textValue = (n) => (n === 'link_gerir' && vars.link_gerir ? `Alterar ou cancelar a marcação: ${vars.link_gerir}` : value(n));
+  const text = lines.map((line) => line.replace(VAR_RE, (_, n) => textValue(n))).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   const htmlLine = (line) => {
     let out = '';
     let last = 0;
@@ -226,6 +237,7 @@ function render({ subject, body }, vars, { footer = null } = {}) {
       out += escapeHtml(line.slice(last, m.index));
       const n = m[1];
       if (n === 'link_avaliacao' && vars.link_avaliacao) out += `<a href="${escapeHtml(vars.link_avaliacao)}">Deixar avaliação no Google</a>`;
+      else if (n === 'link_gerir' && vars.link_gerir) out += `<a href="${escapeHtml(vars.link_gerir)}">Alterar ou cancelar a marcação</a>`;
       else out += escapeHtml(value(n));
       last = m.index + m[0].length;
     }
@@ -243,4 +255,4 @@ ${footer ? `<p style="margin:24px 0 0;font-size:12px;color:#888;">${footer.html}
   return { subject: subj, text: footer ? `${text}\n\n--\n${footer.text}` : text, html };
 }
 
-module.exports = { KINDS, VARIABLES, REMINDER_HOURS, DEFAULT_REMINDER_HOURS, get, getAll, update, reset, render, variablesFor, whenLabel, escapeHtml };
+module.exports = { KINDS, VARIABLES, REMINDER_HOURS, DEFAULT_REMINDER_HOURS, get, getAll, update, reset, render, variablesFor, whenLabel, escapeHtml, manageUrl };

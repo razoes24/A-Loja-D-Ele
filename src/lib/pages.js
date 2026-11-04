@@ -31,10 +31,11 @@ function helmetOptions(cfg = config) {
 
 /** Área do barbeiro: o mesmo HTML da página pública, com manifesto próprio e fora dos motores de busca. */
 function buildAdminHtml(cfg = config) {
-  return fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
+  return fs.readFileSync(path.join(ROOT, 'public', 'marcar.html'), 'utf8')
     .replace('<link rel="manifest" href="/manifest.webmanifest">', `<link rel="manifest" href="${cfg.adminPath}/manifest.webmanifest">`)
-    // Fundo de mármore na Gestão (a página dos clientes mantém o verde liso)
-    .replace('<body>', '<body class="marble">')
+    // Fundo de mármore verde na Gestão (a página dos clientes é clara)
+    .replace('<body class="light">', '<body class="marble">')
+    .replace('<meta name="theme-color" content="#f5efe3">', '<meta name="theme-color" content="#002102">')
     // A parte dos clientes começa escondida: assim não aparece por instantes antes de abrir a Gestão
     .replace('<section id="view-book" class="wrap view" aria-label="Marcação">', '<section id="view-book" class="wrap view" aria-label="Marcação" hidden>')
     // A frase sobre os dados é para os clientes; na área do barbeiro fica só o crédito

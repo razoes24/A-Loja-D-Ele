@@ -131,7 +131,27 @@ async function notifyNewBooking(db, row, opts = {}) {
   }
 }
 
+/** O cliente cancelou ou mudou a hora pelo link do email. kind: 'cancel' | 'reschedule'; old: linha antes da mudança. */
+function clientChangePayload(row, kind, old = null) {
+  const when = (iso) => { const l = time.toLocalParts(iso); return `${time.WEEKDAYS[l.weekday]} ${time.formatDayMonth(l.date)} às ${l.time}`; };
+  const local = time.toLocalParts(row.start_at);
+  return kind === 'cancel'
+    ? { title: 'Marcação cancelada pelo cliente', body: `${row.customer_name} – ${row.service_name} – ${when(row.start_at)}. O horário ficou livre.`,
+      url: `${config.adminPath}?dia=${local.date}`, tag: `marcacao-${row.id}` }
+    : { title: 'Marcação mudada pelo cliente', body: `${row.customer_name} – ${row.service_name}: de ${when(old.start_at)} para ${when(row.start_at)}`,
+      url: `${config.adminPath}?dia=${local.date}`, tag: `marcacao-${row.id}` };
+}
+
+async function notifyClientChange(db, row, kind, old, opts = {}) {
+  try {
+    return await sendToAll(db, clientChangePayload(row, kind, old), { ...opts, kind: `client_${kind}`, bookingId: row.id });
+  } catch (e) {
+    console.error('[Push] Erro inesperado:', e);
+    return { status: 'failed', sent: 0, failed: 0, removed: 0 };
+  }
+}
+
 module.exports = {
   isConfigured, validateSubscription, isAllowedPushHost, saveSubscription, removeSubscription, countSubscriptions,
-  sendToAll, newBookingPayload, notifyNewBooking,
+  sendToAll, newBookingPayload, notifyNewBooking, clientChangePayload, notifyClientChange,
 };

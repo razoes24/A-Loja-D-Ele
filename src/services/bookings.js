@@ -10,10 +10,88 @@ const MIN = 60e3;
 // Anti-abuso por email na marcação pública
 const MAX_ACTIVE_FUTURE_PER_EMAIL = 3;
 const MAX_CREATED_PER_EMAIL_24H = 5;
+// Serviços numa só marcação (ex.: Corte + Barba), feitos seguidos
+const MAX_SERVICES = 2;
+const newToken = (bytes) => crypto.randomBytes(bytes).toString('base64url');
 
 function formatPrice(cents) {
   return (cents / 100).toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' });
 }
+
+/** Serviços de uma marcação: os vários (services_json) ou o único. */
+function serviceItems(row) {
+  if (row.services_json) {
+    try {
+      const items = JSON.parse(row.services_json);
+      if (Array.isArray(items) && items.length) return items;
+    } catch { /* usa o serviço principal */ }
+  }
+  return [{ id: row.service_id, name: row.service_name, durationMin: row.duration_min, priceCents: row.price_cents }];
+}
+
+/** Lista de ids de serviço do pedido (serviceIds: [1, 2] ou "1,2"; ou o antigo serviceId), sem repetidos. */
+function parseServiceIds(body) {
+  const raw = Array.isArray(body.serviceIds) ? body.serviceIds
+    : body.serviceIds !== undefined && body.serviceIds !== null && body.serviceIds !== '' ? String(body.serviceIds).split(',') : [body.serviceId];
+  return [...new Set(raw.map(toInt).filter((x) => x && x > 0))];
+}
+
+function serviceIdsError(ids) {
+  if (!ids.length) return 'Escolha um serviço.';
+  if (ids.length > MAX_SERVICES) return `Pode escolher no máximo ${MAX_SERVICES} serviços por marcação.`;
+  return null;
+}
+
+/** Junta os serviços escolhidos numa marcação: nome "A + B", durações e preços somados. */
+async function resolveServices(db, ids) {
+  const list = [];
+  for (const id of ids) {
+    const s = await db.get('SELECT * FROM services WHERE id = ? AND active = 1 AND deleted = 0', id);
+    if (!s) throw new HttpError(400, 'Esse serviço não existe ou já não está disponível.', { fields: { serviceId: 'Serviço indisponível.' } });
+    list.push(s);
+  }
+  return {
+    id: list[0].id,
+    name: list.map((s) => s.name).join(' + '),
+    duration_min: list.reduce((t, s) => t + s.duration_min, 0),
+    price_cents: list.reduce((t, s) => t + s.price_cents, 0),
+    services_json: list.length > 1
+      ? JSON.stringify(list.map((s) => ({ id: s.id, name: s.name, durationMin: s.duration_min, priceCents: s.price_cents }))) : null,
+  };
+}
+
+/** Duração total de vários serviços ativos (para as horas livres). Lança 404 se algum não existir. */
+async function totalDuration(db, ids) {
+  const err = serviceIdsError(ids);
+  if (err) throw new HttpError(400, err);
+  let total = 0;
+  for (const id of ids) {
+    const s = await db.get('SELECT duration_min FROM services WHERE id = ? AND active = 1 AND deleted = 0', id);
+    if (!s) throw new HttpError(404, 'Serviço não encontrado.');
+    total += s.duration_min;
+  }
+  return total;
+}
+
+/** Um cliente é o mesmo telemóvel; sem telemóvel, o mesmo email; sem nenhum, o mesmo nome. */
+function clientKey(r) {
+  if (r.customer_phone) return `p:${r.customer_phone}`;
+  if (r.customer_email) return `e:${r.customer_email.toLowerCase()}`;
+  return `n:${String(r.customer_name || '').trim().toLowerCase()}`;
+}
+// Identificador opaco do cliente (os contactos nunca vão no endereço dos pedidos)
+const clientIdOf = (r) => crypto.createHash('sha256').update(clientKey(r)).digest('base64url').slice(0, 16);
+
+/**
+ * Faltas do cliente (mesmo telemóvel ou mesmo email; sem contactos, o mesmo nome, como na lista de
+ * clientes), para o aviso na agenda. Expressão SQL para usar como coluna, com a marcação com o alias "b".
+ */
+const CLIENT_NO_SHOWS_SQL = `(SELECT COUNT(*) FROM bookings o WHERE o.no_show = 1 AND o.status = 'confirmed'
+    AND ((b.customer_phone IS NOT NULL AND b.customer_phone <> '' AND o.customer_phone = b.customer_phone)
+      OR (b.customer_email IS NOT NULL AND b.customer_email <> '' AND lower(o.customer_email) = lower(b.customer_email))
+      OR (COALESCE(b.customer_phone, '') = '' AND COALESCE(b.customer_email, '') = ''
+        AND COALESCE(o.customer_phone, '') = '' AND COALESCE(o.customer_email, '') = ''
+        AND lower(trim(o.customer_name)) = lower(trim(b.customer_name)))))`;
 
 function whatsappLinks(row, local) {
   if (!row.customer_phone) return null;
@@ -39,9 +117,12 @@ ${config.shopName}`;
 function present(row, { admin = false } = {}) {
   const local = time.toLocalParts(row.start_at);
   const localEnd = time.toLocalParts(row.end_at);
+  const items = serviceItems(row);
   const base = {
     id: row.id,
     serviceName: row.service_name,
+    serviceIds: items.map((s) => s.id),
+    items: items.map((s) => ({ name: s.name, durationMin: s.durationMin, priceCents: s.priceCents, priceLabel: formatPrice(s.priceCents) })),
     durationMin: row.duration_min,
     priceCents: row.price_cents,
     priceLabel: formatPrice(row.price_cents),
@@ -69,6 +150,11 @@ function present(row, { admin = false } = {}) {
     createdAt: row.created_at,
     whatsapp: whatsappLinks(row, local),
     ended: row.end_at <= clock.now().toISOString(),
+    started: row.start_at <= clock.now().toISOString(),
+    noShow: !!row.no_show,
+    // Faltas deste cliente em todas as marcações (só vem nas listas da agenda)
+    clientNoShows: Number(row.client_no_shows) || 0,
+    clientId: clientIdOf(row),
     reviewRequest: row.review_request || null,
     reviewRequestAt: row.review_request_at || null,
   };
@@ -77,8 +163,9 @@ function present(row, { admin = false } = {}) {
 /** Valida o corpo de uma marcação pública. Lança HttpError 400 com erros por campo. */
 function validatePublicInput(body = {}) {
   const errors = {};
-  const serviceId = toInt(body.serviceId);
-  if (!serviceId) errors.serviceId = 'Escolha um serviço.';
+  const serviceIds = parseServiceIds(body);
+  const svcErr = serviceIdsError(serviceIds);
+  if (svcErr) errors.serviceId = svcErr;
   if (!time.isValidDate(body.date)) errors.date = 'Escolha um dia válido.';
   if (!time.isValidTime(body.time)) errors.time = 'Escolha uma hora válida.';
   const name = normalizeName(body.name);
@@ -91,14 +178,15 @@ function validatePublicInput(body = {}) {
     errors.consent = 'É necessário aceitar o tratamento de dados para marcar.';
   }
   if (Object.keys(errors).length) throw new HttpError(400, 'Verifique os campos assinalados.', { fields: errors });
-  return { serviceId, date: body.date, time: body.time, name, email, phone };
+  return { serviceId: serviceIds[0], serviceIds, date: body.date, time: body.time, name, email, phone };
 }
 
 /** Valida o corpo de uma marcação manual (barbeiro). Email e telefone opcionais. */
 function validateManualInput(body = {}) {
   const errors = {};
-  const serviceId = toInt(body.serviceId);
-  if (!serviceId) errors.serviceId = 'Escolha um serviço.';
+  const serviceIds = parseServiceIds(body);
+  const svcErr = serviceIdsError(serviceIds);
+  if (svcErr) errors.serviceId = svcErr;
   if (!time.isValidDate(body.date)) errors.date = 'Data inválida.';
   if (!time.isValidTime(body.time)) errors.time = 'Hora inválida.';
   const name = normalizeName(body.name);
@@ -115,7 +203,7 @@ function validateManualInput(body = {}) {
   }
   if (Object.keys(errors).length) throw new HttpError(400, 'Verifique os campos assinalados.', { fields: errors });
   return {
-    serviceId, date: body.date, time: body.time, name, email, phone,
+    serviceId: serviceIds[0], serviceIds, date: body.date, time: body.time, name, email, phone,
     notes: cleanText(body.notes, 300) || null,
     force: body.force === true || body.force === 'true',
   };
@@ -153,8 +241,7 @@ async function checkContactLimits(db, email, phone, now) {
  */
 async function createBooking(db, input, { source, now, ip = null }) {
   return db.tx(async (t) => {
-    const service = await t.get('SELECT * FROM services WHERE id = ? AND active = 1', input.serviceId);
-    if (!service) throw new HttpError(400, 'Esse serviço não existe ou já não está disponível.', { fields: { serviceId: 'Serviço indisponível.' } });
+    const service = await resolveServices(t, input.serviceIds || [input.serviceId]);
 
     const start = time.localToDate(input.date, input.time);
     // Horas inexistentes (ex.: 01:30 no dia em que a hora avança) são rejeitadas.
@@ -200,14 +287,15 @@ async function createBooking(db, input, { source, now, ip = null }) {
 
     const info = await t.run(
       `INSERT INTO bookings (service_id, service_name, duration_min, price_cents, customer_name, customer_email, customer_phone,
-                             start_at, end_at, status, source, notes, forced_overlap, optout_token, consent_at, created_ip, created_at, public_token)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?)`,
+                             start_at, end_at, status, source, notes, forced_overlap, optout_token, consent_at, created_ip, created_at, public_token,
+                             services_json, manage_token)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       service.id, service.name, service.duration_min, service.price_cents,
       input.name, input.email || null, input.phone || null,
       start.toISOString(), end.toISOString(), source, input.notes || null, forced,
       input.email ? crypto.randomBytes(24).toString('base64url') : null,
       source === 'online' ? now.toISOString() : null,
-      ip, now.toISOString(), crypto.randomBytes(18).toString('base64url')
+      ip, now.toISOString(), newToken(18), service.services_json, newToken(24)
     );
     return t.get('SELECT * FROM bookings WHERE id = ?', info.lastInsertRowid);
   });
@@ -223,11 +311,13 @@ async function updateBooking(db, id, input, { now }) {
   return db.tx(async (t) => {
     const old = await t.get("SELECT * FROM bookings WHERE id = ? AND status = 'confirmed'", id);
     if (!old) throw new HttpError(404, 'Marcação não encontrada ou já cancelada.');
-    const sameService = Number(input.serviceId) === old.service_id;
+    // Os mesmos serviços: mantém nomes e preços de quando foi marcada (mesmo que o serviço tenha mudado entretanto)
+    const oldIds = serviceItems(old).map((s) => s.id);
+    const newIds = input.serviceIds || [input.serviceId];
+    const sameService = newIds.length === oldIds.length && newIds.every((id, i) => Number(id) === oldIds[i]);
     const service = sameService
-      ? { id: old.service_id, name: old.service_name, duration_min: old.duration_min, price_cents: old.price_cents }
-      : await t.get('SELECT * FROM services WHERE id = ? AND active = 1 AND deleted = 0', input.serviceId);
-    if (!service) throw new HttpError(400, 'Esse serviço não existe ou já não está disponível.', { fields: { serviceId: 'Serviço indisponível.' } });
+      ? { id: old.service_id, name: old.service_name, duration_min: old.duration_min, price_cents: old.price_cents, services_json: old.services_json }
+      : await resolveServices(t, newIds);
 
     const start = time.localToDate(input.date, input.time);
     if (time.toLocalParts(start).time !== input.time || time.toLocalParts(start).date !== input.date) {
@@ -256,6 +346,7 @@ async function updateBooking(db, id, input, { now }) {
       `UPDATE bookings SET service_id = ?, service_name = ?, duration_min = ?, price_cents = ?,
          customer_name = ?, customer_email = ?, customer_phone = ?, notes = ?, start_at = ?, end_at = ?,
          forced_overlap = ?, optout_token = COALESCE(optout_token, ?), updated_at = ?,
+         services_json = ?, manage_token = COALESCE(manage_token, ?),
          reminder_sent = CASE WHEN ? THEN 0 ELSE reminder_sent END,
          reminder_attempts = CASE WHEN ? THEN 0 ELSE reminder_attempts END,
          review_email_sent = CASE WHEN ? AND review_email_sent <> 1 AND COALESCE(review_email_status, '') NOT IN ('optout', 'already_asked')
@@ -263,7 +354,8 @@ async function updateBooking(db, id, input, { now }) {
        WHERE id = ?`,
       service.id, service.name, service.duration_min, service.price_cents,
       input.name, input.email || null, input.phone || null, input.notes || null, start.toISOString(), end.toISOString(),
-      warnings.length ? 1 : 0, input.email ? crypto.randomBytes(24).toString('base64url') : null, now.toISOString(),
+      warnings.length ? 1 : 0, input.email ? newToken(24) : null, now.toISOString(),
+      service.services_json, newToken(24),
       changedWhen ? 1 : 0, changedWhen ? 1 : 0, changedWhen ? 1 : 0, id
     );
     return { row: await t.get('SELECT * FROM bookings WHERE id = ?', id), changedWhen, emailAdded: !!input.email && input.email !== old.customer_email };
@@ -280,6 +372,109 @@ async function cancelBooking(db, id, now) {
     now.toISOString(), id
   );
   return r.changes > 0;
+}
+
+/* ---------- Faltas ---------- */
+
+/**
+ * Marca (ou desfaz) que o cliente faltou. Só depois da hora da marcação.
+ * Uma falta não entra na faturação e o cliente não recebe o pedido de avaliação.
+ */
+async function setNoShow(db, id, on, now) {
+  return db.tx(async (t) => {
+    const row = await t.get("SELECT * FROM bookings WHERE id = ? AND status = 'confirmed'", id);
+    if (!row) throw new HttpError(404, 'Marcação não encontrada.');
+    if (on && row.start_at > now.toISOString()) throw new HttpError(400, 'Só pode marcar a falta depois da hora da marcação.');
+    await t.run('UPDATE bookings SET no_show = ?, no_show_at = ? WHERE id = ?', on ? 1 : 0, on ? now.toISOString() : null, id);
+    if (on) {
+      await t.run("UPDATE bookings SET review_email_sent = -1, review_email_status = 'no_show' WHERE id = ? AND review_email_sent = 0", id);
+    } else {
+      await t.run("UPDATE bookings SET review_email_sent = 0, review_email_status = NULL WHERE id = ? AND review_email_sent = -1 AND review_email_status = 'no_show'", id);
+    }
+    return present(await t.get(`SELECT b.*, ${CLIENT_NO_SHOWS_SQL} AS client_no_shows FROM bookings b WHERE b.id = ?`, id), { admin: true });
+  });
+}
+
+/* ---------- Link do cliente (no email): ver, cancelar e remarcar ---------- */
+
+const MANAGE_TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
+
+async function findByManageToken(db, token) {
+  if (typeof token !== 'string' || !MANAGE_TOKEN_RE.test(token)) return null;
+  return (await db.get('SELECT * FROM bookings WHERE manage_token = ?', token)) || null;
+}
+
+/** Ainda dá para o cliente mudar sozinho? (até X horas antes, definido nas regras) */
+function clientCanChange(row, settings, now) {
+  return row.status === 'confirmed' && !row.no_show
+    && now.getTime() < Date.parse(row.start_at) - settings.clientChangeHours * 3600e3;
+}
+
+function changeDeadlineError(settings) {
+  const h = settings.clientChangeHours;
+  return new HttpError(400, `Já não é possível alterar online: só até ${h === 1 ? '1 hora' : `${h} horas`} antes da marcação. Contacte a barbearia, por favor.`, { code: 'TOO_LATE' });
+}
+
+/** O que o cliente vê na página da sua marcação (nunca mostra os contactos guardados). */
+async function presentForClient(db, row, now) {
+  const settings = await availability.getSettings(db);
+  return {
+    ...present(row),
+    status: row.status,
+    firstName: String(row.customer_name || '').split(/\s+/)[0],
+    past: row.start_at <= now.toISOString(),
+    canChange: clientCanChange(row, settings, now),
+    changeHours: settings.clientChangeHours,
+  };
+}
+
+async function loadForClientChange(t, token, now) {
+  const row = await findByManageToken(t, token);
+  if (!row || row.status !== 'confirmed') throw new HttpError(404, 'Marcação não encontrada ou já cancelada.');
+  const settings = await availability.getSettings(t);
+  if (!clientCanChange(row, settings, now)) throw changeDeadlineError(settings);
+  return { row, settings };
+}
+
+/** O cliente cancela pelo link. Devolve a linha atualizada. */
+async function cancelByClient(db, token, now) {
+  return db.tx(async (t) => {
+    const { row } = await loadForClientChange(t, token, now);
+    await cancelBooking(t, row.id, now);
+    return t.get('SELECT * FROM bookings WHERE id = ?', row.id);
+  });
+}
+
+/**
+ * O cliente muda o dia/hora pelo link. Mesmas regras da marcação online (antecedência, horas livres);
+ * a própria marcação não conta como ocupada. Devolve { row, old }.
+ */
+async function rescheduleByClient(db, token, { date, time: hhmm }, now) {
+  if (!time.isValidDate(date) || !time.isValidTime(hhmm)) throw new HttpError(400, 'Escolha um dia e uma hora válidos.');
+  return db.tx(async (t) => {
+    const { row, settings } = await loadForClientChange(t, token, now);
+    const start = time.localToDate(date, hhmm);
+    if (time.toLocalParts(start).time !== hhmm || time.toLocalParts(start).date !== date) {
+      throw new HttpError(400, 'Essa hora não existe nesse dia (mudança de hora).');
+    }
+    if (start.getTime() < now.getTime() + settings.minNoticeMinutes * MIN) {
+      throw new HttpError(400, `As marcações online têm de ser feitas com pelo menos ${settings.minNoticeMinutes} minutos de antecedência.`);
+    }
+    if (time.diffDays(time.todayLocal(now), date) > settings.maxAdvanceDays) {
+      throw new HttpError(400, `Só é possível marcar até ${settings.maxAdvanceDays} dias de antecedência.`);
+    }
+    const free = await availability.getSlotsForDay(t, { date, durationMin: row.duration_min, now, excludeBookingId: row.id });
+    if (!free.some((s) => s.start.getTime() === start.getTime())) {
+      throw new HttpError(409, 'Esse horário já não está disponível. Escolha outra hora, por favor.', { code: 'SLOT_TAKEN' });
+    }
+    const end = new Date(start.getTime() + row.duration_min * MIN);
+    await t.run(
+      `UPDATE bookings SET start_at = ?, end_at = ?, updated_at = ?, reminder_sent = 0, reminder_attempts = 0
+       WHERE id = ?`,
+      start.toISOString(), end.toISOString(), now.toISOString(), row.id
+    );
+    return { row: await t.get('SELECT * FROM bookings WHERE id = ?', row.id), old: row };
+  });
 }
 
 const REVIEW_REQUEST_DAYS = 7;
@@ -307,7 +502,7 @@ async function listPendingReviewRequests(db, now) {
   const since = new Date(now.getTime() - REVIEW_REQUEST_DAYS * 24 * 3600e3).toISOString();
   const rows = await db.all(
     `SELECT * FROM bookings b
-     WHERE status = 'confirmed' AND customer_phone IS NOT NULL AND review_request IS NULL
+     WHERE status = 'confirmed' AND no_show = 0 AND customer_phone IS NOT NULL AND review_request IS NULL
        AND review_email_sent NOT IN (1, 2) AND end_at <= ? AND end_at > ?
        AND NOT ${ALREADY_ASKED_SQL}
      ORDER BY end_at DESC LIMIT 50`,
@@ -341,7 +536,8 @@ async function listBookings(db, fromDate, toDate, { includeCancelled = false } =
   const from = time.startOfLocalDay(fromDate).toISOString();
   const to = time.startOfLocalDay(time.addDays(toDate, 1)).toISOString();
   const rows = await db.all(
-    `SELECT * FROM bookings WHERE start_at >= ? AND start_at < ? ${includeCancelled ? '' : "AND status = 'confirmed'"} ORDER BY start_at`,
+    `SELECT b.*, ${CLIENT_NO_SHOWS_SQL} AS client_no_shows FROM bookings b
+     WHERE b.start_at >= ? AND b.start_at < ? ${includeCancelled ? '' : "AND b.status = 'confirmed'"} ORDER BY b.start_at`,
     from, to
   );
   return rows.map((r) => present(r, { admin: true }));
@@ -350,6 +546,8 @@ async function listBookings(db, fromDate, toDate, { includeCancelled = false } =
 module.exports = {
   alreadyAskedForReview,
   validatePublicInput, validateManualInput, createBooking, updateBooking, cancelBooking, listBookings, present, formatPrice,
-  listPendingReviewRequests, setReviewRequest,
-  MAX_ACTIVE_FUTURE_PER_EMAIL,
+  listPendingReviewRequests, setReviewRequest, setNoShow,
+  findByManageToken, presentForClient, cancelByClient, rescheduleByClient, totalDuration, parseServiceIds, serviceItems,
+  clientKey, clientIdOf,
+  MAX_ACTIVE_FUTURE_PER_EMAIL, MAX_SERVICES, CLIENT_NO_SHOWS_SQL,
 };

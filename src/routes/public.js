@@ -4,7 +4,7 @@ const express = require('express');
 const { config } = require('../config');
 const clock = require('../lib/clock');
 const time = require('../lib/time');
-const { HttpError, toInt } = require('../lib/validate');
+const { HttpError } = require('../lib/validate');
 const availability = require('../services/availability');
 const bookings = require('../services/bookings');
 const admin = require('../services/admin');
@@ -15,11 +15,16 @@ const calendar = require('../services/calendar');
 
 const router = express.Router();
 
-async function getActiveService(db, id) {
-  const sid = toInt(id);
-  const s = sid && await db.get('SELECT * FROM services WHERE id = ? AND active = 1', sid);
-  if (!s) throw new HttpError(404, 'Serviço não encontrado.');
-  return s;
+/** Duração total dos serviços pedidos (?serviceIds=1,2 ou o antigo ?serviceId=1). */
+async function requestedDuration(db, query) {
+  return bookings.totalDuration(db, bookings.parseServiceIds(query));
+}
+
+/** Página de apresentação: horário semanal (só o que os clientes precisam de saber). */
+async function publicHours(db) {
+  return (await admin.listWorkingHours(db)).map((d) => ({
+    weekday: d.weekday, label: d.label, closed: d.closed, open: d.open, close: d.close, breakStart: d.breakStart, breakEnd: d.breakEnd,
+  }));
 }
 
 router.get('/config', async (req, res) => {
@@ -31,6 +36,19 @@ router.get('/config', async (req, res) => {
     maxDate: time.addDays(time.todayLocal(now), settings.maxAdvanceDays),
     minNoticeMinutes: settings.minNoticeMinutes,
     maxAdvanceDays: settings.maxAdvanceDays,
+    maxServices: bookings.MAX_SERVICES,
+    clientChangeHours: settings.clientChangeHours,
+  });
+});
+
+// Página de apresentação: contactos, morada e horário
+router.get('/info', async (req, res) => {
+  res.json({
+    shopName: config.shopName,
+    barberName: config.barberName,
+    address: config.shopAddress,
+    contact: config.shopContact,
+    hours: await publicHours(req.app.locals.db),
   });
 });
 
@@ -40,20 +58,20 @@ router.get('/services', async (req, res) => {
 
 router.get('/availability/days', async (req, res) => {
   const db = req.app.locals.db;
-  const service = await getActiveService(db, req.query.serviceId);
+  const durationMin = await requestedDuration(db, req.query);
   const { from, to } = req.query;
   if (!time.isValidDate(from) || !time.isValidDate(to) || to < from || time.diffDays(from, to) > 62) {
     throw new HttpError(400, 'Intervalo de datas inválido.');
   }
-  const days = await availability.getDaysAvailability(db, { from, to, durationMin: service.duration_min, now: clock.now() });
+  const days = await availability.getDaysAvailability(db, { from, to, durationMin, now: clock.now() });
   res.json({ days });
 });
 
 router.get('/availability/slots', async (req, res) => {
   const db = req.app.locals.db;
-  const service = await getActiveService(db, req.query.serviceId);
+  const durationMin = await requestedDuration(db, req.query);
   if (!time.isValidDate(req.query.date)) throw new HttpError(400, 'Data inválida.');
-  const slots = await availability.getSlotsForDay(db, { date: req.query.date, durationMin: service.duration_min, now: clock.now() });
+  const slots = await availability.getSlotsForDay(db, { date: req.query.date, durationMin, now: clock.now() });
   res.json({ date: req.query.date, slots: slots.map((s) => s.time) });
 });
 
@@ -72,7 +90,64 @@ router.post('/bookings', async (req, res) => {
   // em funções (Netlify) o processo é congelado depois da resposta, por isso espera-se por elas (máx. 4 s).
   const notify = Promise.allSettled([whatsapp.notifyNewBooking(db, row), push.notifyNewBooking(db, row), clientEmails.sendConfirmation(db, row, { now: clock.now() })]);
   if (config.serverless) await Promise.race([notify, new Promise((r) => setTimeout(r, 4000))]);
-  res.status(201).json({ booking: bookings.present(row), calendar: calendar.links(row) });
+  res.status(201).json({ booking: bookings.present(row), calendar: calendar.links(row), manageToken: row.manage_token });
+});
+
+/* ---------- O cliente gere a sua marcação (link nos emails: /marcar?gerir=…) ---------- */
+
+async function manageRow(req) {
+  const row = await bookings.findByManageToken(req.app.locals.db, req.params.token);
+  if (!row) throw new HttpError(404, 'Marcação não encontrada. O link pode estar incompleto.');
+  return row;
+}
+
+router.get('/manage/:token', async (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+  const row = await manageRow(req);
+  res.json({ booking: await bookings.presentForClient(req.app.locals.db, row, clock.now()) });
+});
+
+// Para remarcar: dias e horas livres, sem contar a própria marcação como ocupada
+router.get('/manage/:token/days', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const row = await manageRow(req);
+  const { from, to } = req.query;
+  if (!time.isValidDate(from) || !time.isValidDate(to) || to < from || time.diffDays(from, to) > 62) {
+    throw new HttpError(400, 'Intervalo de datas inválido.');
+  }
+  res.json({ days: await availability.getDaysAvailability(req.app.locals.db, { from, to, durationMin: row.duration_min, now: clock.now(), excludeBookingId: row.id }) });
+});
+router.get('/manage/:token/slots', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const row = await manageRow(req);
+  if (!time.isValidDate(req.query.date)) throw new HttpError(400, 'Data inválida.');
+  const slots = await availability.getSlotsForDay(req.app.locals.db, { date: req.query.date, durationMin: row.duration_min, now: clock.now(), excludeBookingId: row.id });
+  res.json({ date: req.query.date, slots: slots.map((s) => s.time) });
+});
+
+/** Avisos depois de uma mudança feita pelo cliente; nunca fazem falhar o pedido. */
+async function afterClientChange(db, row, kind, old) {
+  const tasks = [push.notifyClientChange(db, row, kind, old)];
+  if (kind === 'reschedule') tasks.push(clientEmails.sendConfirmation(db, row, { now: clock.now() }));
+  const all = Promise.allSettled(tasks);
+  if (config.serverless) await Promise.race([all, new Promise((r) => setTimeout(r, 4000))]);
+}
+
+router.post('/manage/:token/cancel', async (req, res) => {
+  const db = req.app.locals.db;
+  const row = await bookings.cancelByClient(db, req.params.token, clock.now());
+  console.log(`[marcação] #${row.id} cancelada pelo cliente`);
+  await afterClientChange(db, row, 'cancel');
+  res.json({ booking: await bookings.presentForClient(db, row, clock.now()) });
+});
+
+router.post('/manage/:token/reschedule', async (req, res) => {
+  const db = req.app.locals.db;
+  const { date, time: hhmm } = req.body || {};
+  const { row, old } = await bookings.rescheduleByClient(db, req.params.token, { date, time: hhmm }, clock.now());
+  console.log(`[marcação] #${row.id} mudada pelo cliente: ${old.start_at} -> ${row.start_at}`);
+  await afterClientChange(db, row, 'reschedule', old);
+  res.json({ booking: await bookings.presentForClient(db, row, clock.now()), calendar: calendar.links(row) });
 });
 
 // Evento de calendário (.ics) da marcação. Só com o código aleatório da própria marcação.

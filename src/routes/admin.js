@@ -10,6 +10,7 @@ const bookings = require('../services/bookings');
 const admin = require('../services/admin');
 const messages = require('../services/messages');
 const billing = require('../services/billing');
+const clients = require('../services/clients');
 const clientEmails = require('../notifiers/clientEmails');
 const email = require('../notifiers/email');
 const push = require('../notifiers/push');
@@ -142,6 +143,24 @@ router.delete('/bookings/:id', async (req, res) => {
   if (!(await bookings.cancelBooking(req.app.locals.db, id, clock.now()))) throw new HttpError(404, 'Marcação não encontrada ou já cancelada.');
   console.log(`[marcação] #${id} cancelada pelo barbeiro`);
   res.json({ ok: true });
+});
+
+/* ---------- Faltas ---------- */
+
+router.post('/bookings/:id/no-show', async (req, res) => {
+  res.json({ booking: await bookings.setNoShow(req.app.locals.db, idParam(req), true, clock.now()) });
+});
+router.delete('/bookings/:id/no-show', async (req, res) => {
+  res.json({ booking: await bookings.setNoShow(req.app.locals.db, idParam(req), false, clock.now()) });
+});
+
+/* ---------- Clientes ---------- */
+
+router.get('/clients', async (req, res) => {
+  res.json(await clients.listClients(req.app.locals.db, { q: String(req.query.q || '').slice(0, 80), now: clock.now() }));
+});
+router.get('/clients/:id', async (req, res) => {
+  res.json(await clients.clientHistory(req.app.locals.db, req.params.id, { now: clock.now() }));
 });
 
 /* ---------- Pedidos de avaliação por WhatsApp ---------- */

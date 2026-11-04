@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#f5efe3">
+  <meta name="description" content="Marque o seu corte online, em poucos segundos.">
+  <title>Marcações · A Loja d'Ele</title>
+  <link rel="icon" href="/img/favicon-48.png" type="image/png">
+  <link rel="icon" href="/img/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <meta property="og:image" content="/img/logo.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="A Loja d'Ele">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body class="light">
+  <a class="skip-link" href="#main">Saltar para o conteúdo</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="header-left">
+        <button type="button" class="back-btn" id="back-btn" aria-label="Voltar ao passo anterior" hidden>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="brand" href="/">
+          <img class="brand-logo js-logo" src="/img/icon-192.png" alt="" width="44" height="44">
+          <span class="brand-name" id="shop-name">A Loja d'Ele</span>
+        </a>
+      </div>
+      <nav class="tabs" id="main-tabs" aria-label="Secções" hidden>
+        <button type="button" class="icon-btn settings-btn" id="settings-btn" aria-label="Definições" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.68 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.07.63-.07.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <!-- ================= ÁREA DO CLIENTE ================= -->
+    <section id="view-book" class="wrap view" aria-label="Marcação">
+      <div class="summary-bar" id="summary-bar" hidden></div>
+
+      <!-- Passo 1: serviço (até dois) -->
+      <section class="step" id="step-1" aria-labelledby="s1-title">
+        <p class="step-eyebrow" id="s1-eyebrow">Marque a sua visita</p>
+        <h1 id="s1-title" class="step-title" tabindex="-1">Que serviço deseja?</h1>
+        <p class="muted step-lede">Pode escolher até dois serviços, por exemplo corte e barba.</p>
+        <div id="services" class="service-list" aria-busy="true">
+          <p class="muted loading">A carregar serviços…</p>
+        </div>
+        <div class="svc-bar" id="svc-bar" hidden>
+          <p class="svc-bar-text" id="svc-bar-text" aria-live="polite"></p>
+          <button type="button" class="btn btn-primary" id="svc-continue">Continuar</button>
+        </div>
+      </section>
+
+      <!-- Passo 2: dia -->
+      <section class="step" id="step-2" aria-labelledby="s2-title" hidden>
+        <h2 id="s2-title" class="step-title" tabindex="-1">Escolha o dia</h2>
+        <div class="calendar" id="calendar">
+          <div class="cal-head">
+            <button type="button" class="icon-btn" id="cal-prev" aria-label="Mês anterior">‹</button>
+            <p class="cal-month" id="cal-month" aria-live="polite"></p>
+            <button type="button" class="icon-btn" id="cal-next" aria-label="Mês seguinte">›</button>
+          </div>
+          <div class="cal-weekdays" aria-hidden="true">
+            <span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span><span>Dom</span>
+          </div>
+          <div class="cal-grid" id="cal-grid" role="grid" aria-labelledby="cal-month"></div>
+          <p class="cal-legend muted"><span class="dot dot-free"></span> com horas livres <span class="dot dot-off"></span> fechado ou sem vagas</p>
+        </div>
+      </section>
+
+      <!-- Passo 3: hora -->
+      <section class="step" id="step-3" aria-labelledby="s3-title" hidden>
+        <h2 id="s3-title" class="step-title" tabindex="-1">Escolha a hora</h2>
+        <p class="muted" id="slots-date"></p>
+        <div id="slots" class="slot-grid" aria-live="polite"></div>
+      </section>
+
+      <!-- Passo 4: dados do cliente e confirmação -->
+      <section class="step" id="step-4" aria-labelledby="s4-title" hidden>
+        <h2 id="s4-title" class="step-title" tabindex="-1">Só falta saber quem é</h2>
+        <div class="card review-card-client">
+          <dl class="review-list" id="review-details"></dl>
+        </div>
+        <form id="client-form" class="form card" novalidate>
+          <div class="field">
+            <label for="f-name">Nome</label>
+            <input id="f-name" name="name" autocomplete="name" required minlength="2" maxlength="80" aria-describedby="e-name">
+            <p class="field-error" id="e-name" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="f-phone">Telemóvel</label>
+            <input id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="912 345 678" aria-describedby="e-phone">
+            <p class="field-error" id="e-phone" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="f-email">Email</label>
+            <input id="f-email" name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254" aria-describedby="h-email e-email">
+            <p class="hint" id="h-email">Recebe aqui a confirmação, com um link para mudar a hora ou cancelar.</p>
+            <p class="field-error" id="e-email" role="alert"></p>
+          </div>
+          <!-- Honeypot anti-spam: invisível para pessoas -->
+          <div class="hp" aria-hidden="true">
+            <label for="f-website">Website</label>
+            <input id="f-website" name="website" tabindex="-1" autocomplete="off">
+          </div>
+          <div class="field field-check">
+            <input id="f-consent" name="consent" type="checkbox" required aria-describedby="e-consent">
+            <label for="f-consent">Aceito os <a class="link" href="/privacidade" target="_blank" rel="noopener">termos e a política de privacidade</a>.</label>
+            <p class="field-error" id="e-consent" role="alert"></p>
+          </div>
+          <p class="form-error" id="booking-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary btn-block" id="booking-submit">Confirmar marcação</button>
+        </form>
+      </section>
+
+      <!-- Passo 5: feito -->
+      <section class="step" id="step-5" aria-labelledby="s5-title" hidden>
+        <div class="ticket">
+          <p class="ticket-eyebrow">Marcação confirmada</p>
+          <h2 id="s5-title" class="step-title" tabindex="-1">Está marcado. Até já!</h2>
+          <dl class="ticket-details" id="confirm-details"></dl>
+          <div class="cal-add" id="cal-add" hidden>
+            <p class="cal-add-title">Guardar no calendário</p>
+            <div class="cal-add-btns" id="cal-add-btns">
+              <a class="btn btn-cal" id="cal-ics" href="#" rel="nofollow"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Calendário Apple</span></a>
+              <a class="btn btn-cal" id="cal-google" href="#" target="_blank" rel="noopener noreferrer nofollow"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Calendário Google</span></a>
+            </div>
+          </div>
+          <p class="muted small">Precisa de mudar a hora ou cancelar? <a class="link" id="manage-link" href="#">Faça-o aqui</a>. O link também vai no email de confirmação.</p>
+          <button type="button" class="btn btn-primary" id="book-again">Fazer outra marcação</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================= O CLIENTE GERE A MARCAÇÃO (link do email) ================= -->
+    <section id="view-manage" class="wrap view" aria-labelledby="mg-title" hidden>
+      <div class="step">
+        <div class="ticket manage-ticket">
+          <p class="ticket-eyebrow" id="mg-eyebrow">A sua marcação</p>
+          <h1 id="mg-title" class="step-title" tabindex="-1">A carregar…</h1>
+          <dl class="ticket-details" id="mg-details" hidden></dl>
+          <p class="manage-note" id="mg-note"></p>
+          <p class="form-error" id="mg-error" role="alert"></p>
+          <div class="manage-actions" id="mg-actions" hidden>
+            <button type="button" class="btn btn-primary" id="mg-reschedule">Mudar dia ou hora</button>
+            <button type="button" class="btn btn-danger" id="mg-cancel">Cancelar marcação</button>
+          </div>
+          <a class="btn btn-ghost" id="mg-new" href="/marcar" hidden>Fazer uma nova marcação</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ÁREA DO BARBEIRO ================= -->
+    <section id="view-admin" class="wrap view" aria-labelledby="admin-title" hidden>
+      <h1 id="admin-title" class="admin-h1">Gestão</h1>
+      <div class="subtabs" role="tablist" aria-label="Gestão">
+        <button type="button" role="tab" class="subtab" data-panel="agenda" aria-selected="true">Agenda</button>
+        <button type="button" role="tab" class="subtab" data-panel="manual" aria-selected="false">Nova marcação</button>
+        <button type="button" role="tab" class="subtab" data-panel="clients" aria-selected="false">Clientes</button>
+        <button type="button" role="tab" class="subtab" data-panel="blocks" aria-selected="false">Bloqueios</button>
+      </div>
+
+      <!-- Definições -->
+      <section class="panel" id="panel-settings" aria-label="Definições" hidden>
+        <nav class="settings-menu" aria-label="Definições">
+          <button type="button" class="settings-item" data-open="billing">
+            <span><strong>Faturação</strong><small>Serviços realizados e ficheiro para o contabilista</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="settings-item" data-open="services">
+            <span><strong>Serviços</strong><small>Nomes, durações e preços</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="settings-item" data-open="hours">
+            <span><strong>Horário e regras</strong><small>Dias, horas de abertura e marcações online</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="settings-item" data-open="notifications">
+            <span><strong>Notificações</strong><small>Avisos no telemóvel a cada marcação</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="settings-item" data-open="emails">
+            <span><strong>Emails aos clientes</strong><small>Confirmação, lembrete e pedido de avaliação</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="settings-item" data-open="account">
+            <span><strong>Conta e segurança</strong><small>Palavra-passe e verificação em dois passos</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </nav>
+        <div class="settings-menu">
+          <label class="settings-item settings-switch" for="wa-reviews-toggle">
+            <span><strong>Pedir avaliações por WhatsApp</strong><small>Lista na Agenda dos clientes já atendidos, com botão para pedir avaliação no Google</small></span>
+            <input type="checkbox" id="wa-reviews-toggle" role="switch">
+          </label>
+        </div>
+        <button type="button" class="btn btn-danger-solid btn-block logout-btn" id="logout-btn">Terminar sessão</button>
+      </section>
+
+      <!-- Agenda -->
+      <section class="panel" id="panel-agenda" role="tabpanel" aria-label="Agenda">
+        <!-- Só aparece enquanto as notificações não estiverem ativas neste telemóvel -->
+        <div class="push-card card" id="push-prompt" hidden>
+          <div class="push-text">
+            <p class="push-title">Ativar notificações</p>
+            <p class="muted small" id="push-prompt-text"></p>
+          </div>
+          <div class="push-actions">
+            <button type="button" class="btn btn-small btn-primary" id="push-prompt-enable" hidden>Ativar</button>
+          </div>
+        </div>
+        <section class="card review-card" id="review-card" aria-labelledby="review-title" hidden>
+          <h2 class="review-title" id="review-title">Por pedir avaliação <span class="review-count" id="review-count"></span></h2>
+          <p class="muted small">Clientes atendidos nos últimos 7 dias. O WhatsApp abre com a mensagem pronta; é só enviar.</p>
+          <ul class="review-req-list" id="review-list"></ul>
+        </section>
+        <div class="agenda-toolbar">
+          <div class="seg" role="group" aria-label="Vista">
+            <button type="button" class="seg-btn" data-range="upcoming" aria-pressed="true">Próximas</button>
+            <button type="button" class="seg-btn" data-range="day" aria-pressed="false">Dia</button>
+            <button type="button" class="seg-btn" data-range="week" aria-pressed="false">Semana</button>
+            <button type="button" class="seg-btn" data-range="month" aria-pressed="false">Mês</button>
+          </div>
+          <div class="agenda-nav">
+            <button type="button" class="icon-btn" id="ag-prev" aria-label="Anterior">‹</button>
+            <button type="button" class="btn btn-small btn-ghost" id="ag-today">Hoje</button>
+            <button type="button" class="icon-btn" id="ag-next" aria-label="Seguinte">›</button>
+          </div>
+        </div>
+        <p class="agenda-range" id="ag-range" aria-live="polite"></p>
+        <div id="agenda" class="agenda"></div>
+      </section>
+
+      <!-- Nova marcação manual -->
+      <section class="panel" id="panel-manual" role="tabpanel" aria-label="Nova marcação" hidden>
+        <form id="manual-form" class="form card" novalidate>
+          <h2 class="panel-title" id="manual-title">Nova marcação manual</h2>
+          <p class="muted small" id="manual-hint">Para clientes que ligam ou aparecem na loja. Só o nome é obrigatório.</p>
+          <div class="field"><label for="m-service">Serviço</label><select id="m-service" name="serviceId" required></select></div>
+          <div class="field"><label for="m-service2">Segundo serviço <span class="opt">(opcional, feito a seguir)</span></label><select id="m-service2" name="serviceId2"></select></div>
+          <div class="grid-2">
+            <div class="field"><label for="m-date">Dia</label><input id="m-date" name="date" type="date" required></div>
+            <div class="field"><label for="m-time">Hora</label><input id="m-time" name="time" type="time" step="300" required></div>
+          </div>
+          <div class="field">
+            <p class="label-like" id="m-slots-label">Horas livres nesse dia</p>
+            <div id="m-slots" class="slot-grid slot-grid-small" aria-labelledby="m-slots-label"></div>
+          </div>
+          <div class="field"><label for="m-name">Nome do cliente</label><input id="m-name" name="name" required maxlength="80" autocomplete="off"></div>
+          <div class="grid-2">
+            <div class="field"><label for="m-phone">Telemóvel <span class="opt">(opcional)</span></label><input id="m-phone" name="phone" type="tel" inputmode="tel" autocomplete="off"></div>
+            <div class="field"><label for="m-email">Email <span class="opt">(opcional)</span></label><input id="m-email" name="email" type="email" autocomplete="off"></div>
+          </div>
+          <div class="field"><label for="m-notes">Notas <span class="opt">(opcional)</span></label><input id="m-notes" name="notes" maxlength="300" autocomplete="off"></div>
+          <p class="form-error" id="manual-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary" id="manual-submit">Guardar marcação</button>
+          <button type="button" class="btn btn-ghost" id="manual-cancel" hidden>Cancelar alteração</button>
+        </form>
+      </section>
+
+      <!-- Clientes -->
+      <section class="panel" id="panel-clients" role="tabpanel" aria-label="Clientes" hidden>
+        <div id="clients-list-view">
+          <div class="field clients-search">
+            <label for="clients-q">Procurar cliente</label>
+            <input id="clients-q" type="search" placeholder="Nome, telemóvel ou email" autocomplete="off" maxlength="80">
+          </div>
+          <p class="muted small" id="clients-count" aria-live="polite"></p>
+          <ul class="client-list" id="clients-list"></ul>
+          <button type="button" class="btn btn-ghost btn-block" id="clients-more" hidden>Ver mais</button>
+        </div>
+        <div id="client-detail" hidden></div>
+      </section>
+
+      <!-- Bloqueios -->
+      <section class="panel" id="panel-blocks" role="tabpanel" aria-label="Bloqueios" hidden>
+        <form id="block-form" class="form card" novalidate>
+          <h2 class="panel-title">Bloquear horário</h2>
+          <fieldset class="radio-row">
+            <legend>Tipo</legend>
+            <label><input type="radio" name="kind" value="hours" checked> Algumas horas (pausa, almoço, consulta…)</label>
+            <label><input type="radio" name="kind" value="days"> Dias inteiros (folga, férias)</label>
+          </fieldset>
+          <div class="kind-hours">
+            <div class="field"><label for="b-date">Dia</label><input id="b-date" name="date" type="date"></div>
+            <div class="grid-2">
+              <div class="field"><label for="b-from">Das</label><input id="b-from" name="from" type="time" step="300"></div>
+              <div class="field"><label for="b-to">Às</label><input id="b-to" name="to" type="time" step="300"></div>
+            </div>
+          </div>
+          <div class="kind-days" hidden>
+            <div class="grid-2">
+              <div class="field"><label for="b-start">De</label><input id="b-start" name="startDate" type="date"></div>
+              <div class="field"><label for="b-end">Até (inclusive)</label><input id="b-end" name="endDate" type="date"></div>
+            </div>
+          </div>
+          <div class="field"><label for="b-reason">Motivo <span class="opt">(opcional, só para si)</span></label><input id="b-reason" name="reason" maxlength="120"></div>
+          <p class="form-error" id="block-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary">Bloquear</button>
+        </form>
+        <h2 class="panel-title">Bloqueios futuros</h2>
+        <ul id="blocks" class="plain-list"></ul>
+      </section>
+
+      <!-- Serviços -->
+      <section class="panel" id="panel-services" role="tabpanel" aria-label="Serviços" hidden>
+        <div id="services-admin"></div>
+        <form id="service-new" class="form card" novalidate>
+          <h2 class="panel-title">Novo serviço</h2>
+          <div class="field"><label for="sv-name">Nome</label><input id="sv-name" name="name" maxlength="60" required></div>
+          <div class="grid-2">
+            <div class="field"><label for="sv-dur">Duração (min)</label><input id="sv-dur" name="durationMin" type="number" min="5" max="480" step="5" required></div>
+            <div class="field"><label for="sv-price">Preço (€)</label><input id="sv-price" name="price" inputmode="decimal" required placeholder="12,50"></div>
+          </div>
+          <p class="form-error" id="service-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary">Adicionar serviço</button>
+        </form>
+      </section>
+
+      <!-- Horário -->
+      <section class="panel" id="panel-hours" role="tabpanel" aria-label="Horário" hidden>
+        <form id="hours-form" class="form card" novalidate>
+          <h2 class="panel-title">Horário semanal</h2>
+          <p class="muted small">Deixe a pausa em branco se não houver pausa nesse dia.</p>
+          <div id="hours-rows" class="hours-rows"></div>
+          <p class="form-error" id="hours-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary">Guardar horário</button>
+        </form>
+        <form id="settings-form" class="form card" novalidate>
+          <h2 class="panel-title">Regras de marcação online</h2>
+          <div class="grid-2">
+            <div class="field"><label for="st-notice">Antecedência mínima (minutos)</label><input id="st-notice" name="minNoticeMinutes" type="number" min="0" max="10080" step="5"></div>
+            <div class="field"><label for="st-advance">Antecedência máxima (dias)</label><input id="st-advance" name="maxAdvanceDays" type="number" min="1" max="365"></div>
+          </div>
+          <div class="field">
+            <label for="st-step">Horas oferecidas aos clientes</label>
+            <select id="st-step" name="slotStepMinutes">
+              <option value="10">De 10 em 10 minutos</option>
+              <option value="15">De 15 em 15 minutos</option>
+              <option value="20">De 20 em 20 minutos</option>
+              <option value="30">De 30 em 30 minutos (10:00, 10:30, 11:00…)</option>
+              <option value="60">De hora a hora (10:00, 11:00…)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="st-buffer">Intervalo entre clientes (minutos)</label>
+            <input id="st-buffer" name="bufferMinutes" type="number" min="0" max="60" step="5" aria-describedby="h-buffer">
+            <p class="hint" id="h-buffer">Tempo livre depois de cada marcação, para limpar e preparar. Ex.: corte de 40 min às 10:00 com 10 min de intervalo → próxima hora livre 11:00.</p>
+          </div>
+          <div class="field">
+            <label for="st-change">Os clientes podem cancelar ou mudar a hora até (horas antes)</label>
+            <input id="st-change" name="clientChangeHours" type="number" min="0" max="168" step="1" aria-describedby="h-change">
+            <p class="hint" id="h-change">Pelo link que recebem no email. Depois disso têm de contactar a barbearia. 0 = até à hora da marcação.</p>
+          </div>
+          <p class="form-error" id="settings-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary">Guardar regras</button>
+        </form>
+      </section>
+      <!-- Faturação -->
+      <section class="panel" id="panel-billing" aria-label="Faturação" hidden>
+        <div class="seg billing-seg billing-view" role="group" aria-label="Vista">
+          <button type="button" class="bill-view-btn" data-view="summary" aria-pressed="true">Resumo</button>
+          <button type="button" class="bill-view-btn" data-view="charts" aria-pressed="false">Gráficos</button>
+        </div>
+        <div id="bill-summary">
+        <div class="seg billing-seg" role="group" aria-label="Período">
+          <button type="button" class="bill-btn" data-range="day" aria-pressed="false">Dia</button>
+          <button type="button" class="bill-btn" data-range="week" aria-pressed="false">Semana</button>
+          <button type="button" class="bill-btn" data-range="month" aria-pressed="true">Mês</button>
+          <button type="button" class="bill-btn" data-range="year" aria-pressed="false">Ano</button>
+          <button type="button" class="bill-btn" data-range="all" aria-pressed="false">Sempre</button>
+        </div>
+        <div class="agenda-nav billing-nav" id="bill-nav">
+          <button type="button" class="icon-btn" id="bill-prev" aria-label="Período anterior">‹</button>
+          <button type="button" class="btn btn-small btn-ghost" id="bill-now">Este mês</button>
+          <button type="button" class="icon-btn" id="bill-next" aria-label="Período seguinte">›</button>
+        </div>
+        <h2 class="agenda-range" id="bill-label" aria-live="polite"></h2>
+        <div id="bill-body"></div>
+        </div>
+        <div id="bill-charts" hidden>
+          <div class="seg billing-seg" role="group" aria-label="Gráfico">
+            <button type="button" class="bill-chart-btn" data-view="week" aria-pressed="false">Por semana</button>
+            <button type="button" class="bill-chart-btn" data-view="month" aria-pressed="true">Por mês</button>
+          </div>
+          <p class="muted small" id="chart-title"></p>
+          <div id="chart-box" class="chart-box"></div>
+          <p class="chart-detail" id="chart-detail" aria-live="polite"></p>
+          <div id="chart-stats"></div>
+        </div>
+      </section>
+      <!-- Emails aos clientes -->
+      <section class="panel" id="panel-emails" aria-label="Emails aos clientes" hidden>
+        <p class="muted small" id="emails-status"></p>
+        <div id="emails-list" class="emails-list"></div>
+      </section>
+      <!-- Notificações -->
+      <section class="panel" id="panel-notifications" aria-label="Notificações" hidden>
+        <div class="push-card card" id="push-card">
+          <div class="push-text">
+            <p class="push-title">Notificações neste telemóvel</p>
+            <p class="muted small" id="push-status" aria-live="polite"></p>
+          </div>
+          <div class="push-actions">
+            <button type="button" class="btn btn-small btn-primary" id="push-enable" hidden>Ativar</button>
+            <button type="button" class="btn btn-small btn-ghost" id="push-test" hidden>Testar</button>
+            <button type="button" class="btn btn-small btn-ghost" id="push-disable" hidden>Desativar</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2 class="panel-title">Registo de notificações</h2>
+          <p class="muted small">Últimos avisos enviados (ao barbeiro e pedidos de avaliação aos clientes).</p>
+          <div id="notif-log" class="log"></div>
+        </div>
+      </section>
+
+      <!-- Conta -->
+      <section class="panel" id="panel-account" role="tabpanel" aria-label="Conta" hidden>
+        <form id="password-form" class="form card" novalidate autocomplete="on">
+          <h2 class="panel-title">Mudar palavra-passe</h2>
+          <!-- Campo de utilizador escondido: ajuda os gestores de palavras-passe a guardar a nova -->
+          <input type="text" name="username" value="barbeiro" autocomplete="username" hidden>
+          <div class="field">
+            <label for="pw-current">Palavra-passe atual</label>
+            <input id="pw-current" name="current" type="password" autocomplete="current-password" required maxlength="200" aria-describedby="e-pw-current">
+            <p class="field-error" id="e-pw-current" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="pw-next">Nova palavra-passe</label>
+            <input id="pw-next" name="next" type="password" autocomplete="new-password" required minlength="10" maxlength="200" aria-describedby="h-pw-next e-pw-next">
+            <p class="hint" id="h-pw-next">Pelo menos 10 caracteres.</p>
+            <p class="field-error" id="e-pw-next" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="pw-confirm">Repetir a nova palavra-passe</label>
+            <input id="pw-confirm" name="confirm" type="password" autocomplete="new-password" required maxlength="200" aria-describedby="e-pw-confirm">
+            <p class="field-error" id="e-pw-confirm" role="alert"></p>
+          </div>
+          <label class="check-inline"><input type="checkbox" id="pw-show"> Mostrar palavras-passe</label>
+          <p class="form-error" id="password-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary" id="password-submit">Mudar palavra-passe</button>
+          <p class="muted small">Ao mudar, todos os outros telemóveis e computadores com sessão iniciada têm de voltar a entrar. Este continua com sessão.</p>
+        </form>
+        <div class="card twofa" id="twofa-card">
+          <h2 class="panel-title">Verificação em dois passos</h2>
+          <p class="twofa-status" id="twofa-status" aria-live="polite"></p>
+
+          <!-- Desativada -->
+          <div id="twofa-off" hidden>
+            <p class="muted small">Além da palavra-passe, o login pede um código de 6 dígitos que muda a cada 30 segundos numa app do telemóvel. Mesmo que alguém descubra a palavra-passe, não entra sem o seu telemóvel.</p>
+            <button type="button" class="btn btn-primary" id="twofa-start">Ativar</button>
+          </div>
+
+          <!-- Configuração -->
+          <form id="twofa-setup-form" class="form" novalidate hidden>
+            <ol class="twofa-steps">
+              <li>Instale uma app autenticadora no telemóvel: <strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong> ou, no iPhone, a app <strong>Palavras-passe</strong>.</li>
+              <li>Na app, adicione uma conta e leia este código QR:
+                <img id="twofa-qr" class="twofa-qr" alt="Código QR para adicionar a conta na app autenticadora" width="200" height="200">
+                <span class="muted small">Não consegue ler? Escreva esta chave na app: <code id="twofa-secret" class="twofa-secret"></code></span>
+              </li>
+              <li>Escreva o código de 6 dígitos que a app mostra:</li>
+            </ol>
+            <div class="field">
+              <label for="twofa-code">Código da app</label>
+              <input id="twofa-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required class="otp-input">
+            </div>
+            <p class="form-error" id="twofa-setup-error" role="alert"></p>
+            <div class="step-actions">
+              <button type="button" class="btn btn-ghost" id="twofa-setup-cancel">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Confirmar e ativar</button>
+            </div>
+          </form>
+
+          <!-- Códigos de recuperação (mostrados uma única vez) -->
+          <div id="twofa-codes" hidden>
+            <p><strong>Guarde estes códigos de recuperação num sítio seguro</strong> (papel, gestor de palavras-passe). Cada um serve uma vez para entrar se perder o telemóvel. Não voltam a ser mostrados.</p>
+            <ol class="twofa-code-list" id="twofa-code-list"></ol>
+            <div class="step-actions">
+              <button type="button" class="btn btn-ghost" id="twofa-copy">Copiar códigos</button>
+              <button type="button" class="btn btn-primary" id="twofa-codes-done">Já guardei os códigos</button>
+            </div>
+          </div>
+
+          <!-- Ativada -->
+          <div id="twofa-on" hidden>
+            <div class="step-actions">
+              <button type="button" class="btn btn-ghost" id="twofa-new-codes">Novos códigos de recuperação</button>
+              <button type="button" class="btn btn-danger" id="twofa-disable">Desativar</button>
+            </div>
+          </div>
+
+          <!-- Confirmar ação com código (desativar / novos códigos) -->
+          <form id="twofa-action-form" class="form" novalidate hidden>
+            <p class="muted small" id="twofa-action-text"></p>
+            <div class="field" id="twofa-action-pw-field">
+              <label for="twofa-action-pw">Palavra-passe</label>
+              <input id="twofa-action-pw" type="password" autocomplete="current-password" maxlength="200">
+            </div>
+            <div class="field">
+              <label for="twofa-action-code">Código da app (ou de recuperação)</label>
+              <input id="twofa-action-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" class="otp-input">
+            </div>
+            <p class="form-error" id="twofa-action-error" role="alert"></p>
+            <div class="step-actions">
+              <button type="button" class="btn btn-ghost" id="twofa-action-cancel">Cancelar</button>
+              <button type="submit" class="btn btn-primary" id="twofa-action-submit">Confirmar</button>
+            </div>
+          </form>
+        </div>
+        <div class="card account-sessions">
+          <h2 class="panel-title">Sessões abertas</h2>
+          <p class="muted small">Se emprestou o telemóvel ou entrou num computador que não é seu, termine a sessão nos outros dispositivos.</p>
+          <button type="button" class="btn btn-ghost" id="logout-others">Terminar sessão nos outros dispositivos</button>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p class="muted small" id="footer-privacy">Os seus dados servem apenas para gerir a marcação.</p>
+      <p class="credit">Desenvolvido por <a href="mailto:pedro@razoes.dev">pedro@razoes.dev</a></p>
+    </div>
+  </footer>
+
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form" class="form" method="dialog" novalidate>
+      <h2 id="login-title" class="panel-title">Entrar na gestão</h2>
+      <div class="field">
+        <label for="l-password">Palavra-passe</label>
+        <input id="l-password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <p class="form-error" id="login-error" role="alert"></p>
+      <div class="step-actions">
+        <button type="button" class="btn btn-ghost" id="login-cancel">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Entrar</button>
+      </div>
+    </form>
+    <form id="otp-form" class="form" novalidate hidden>
+      <h2 class="panel-title">Código de verificação</h2>
+      <p class="muted small">Abra a app autenticadora no telemóvel e escreva o código de 6 dígitos de “<span class="js-shop-name">A Loja d'Ele</span>”.</p>
+      <div class="field">
+        <label for="otp-code">Código</label>
+        <input id="otp-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required class="otp-input" aria-describedby="otp-hint">
+        <p class="hint" id="otp-hint">Sem o telemóvel? Escreva um dos seus códigos de recuperação.</p>
+      </div>
+      <label class="check-inline"><input type="checkbox" id="otp-remember"> Lembrar este dispositivo durante 30 dias</label>
+      <p class="form-error" id="otp-error" role="alert"></p>
+      <div class="step-actions">
+        <button type="button" class="btn btn-ghost" id="otp-back">Voltar</button>
+        <button type="submit" class="btn btn-primary">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="bk-dialog" class="bk-dialog" aria-label="Marcação">
+    <div id="bk-dialog-body"></div>
+    <button type="button" class="btn btn-ghost btn-block" id="bk-dialog-close">Fechar</button>
+  </dialog>
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form method="dialog" class="form">
+      <h2 id="confirm-title" class="panel-title">Tem a certeza?</h2>
+      <p id="confirm-text" class="confirm-text"></p>
+      <div class="confirm-actions">
+        <button type="submit" value="cancel" class="btn btn-ghost" id="confirm-cancel">Cancelar</button>
+        <button type="submit" value="ok" class="btn btn-danger-solid" id="confirm-ok">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

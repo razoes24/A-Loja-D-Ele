@@ -112,6 +112,11 @@ function createApp({ db }) {
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.type('application/manifest+json').send(adminManifest());
   });
+  // Página de marcações (a página principal "/" é a apresentação da barbearia)
+  app.get(['/marcar', '/marcar/'], (req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(ROOT, 'public', 'marcar.html'));
+  });
   // O service worker nunca pode ficar em cache, senão as atualizações não chegam aos telemóveis.
   app.get('/sw.js', (req, res) => {
     res.set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });

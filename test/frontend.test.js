@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
-const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'marcar.html'), 'utf8');
 
 test('app.js: $() devolve um só elemento, nunca é usado como lista', async () => {
   const bad = js.split('\n')
@@ -16,7 +16,7 @@ test('app.js: $() devolve um só elemento, nunca é usado como lista', async () 
   assert.deepEqual(bad, [], `Use $$() nestas linhas: ${bad.map(([n]) => n).join(', ')}`);
 });
 
-test('app.js: todos os ids usados com $("#…") existem no index.html', async () => {
+test('app.js: todos os ids usados com $("#…") existem no marcar.html', async () => {
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
   const used = new Set([...js.matchAll(/\$\$?\(\s*['"`]#([A-Za-z0-9_-]+)(?![\w$-])/g)].map((m) => m[1]));
   const missing = [...used].filter((id) => !ids.has(id));
@@ -42,7 +42,7 @@ test('confirmações usam a janela da app, não window.confirm (bloqueado em alg
   assert.match(html, /id="confirm-dialog"/);
 });
 
-test('index.html: etiquetas de bloco equilibradas (cada <div>/<section>/<form> tem o seu fecho)', async () => {
+test('marcar.html: etiquetas de bloco equilibradas (cada <div>/<section>/<form> tem o seu fecho)', async () => {
   for (const tag of ['div', 'section', 'form', 'dialog', 'ul', 'ol', 'nav', 'main', 'header', 'footer']) {
     const open = (html.match(new RegExp(`<${tag}[\\s>]`, 'g')) || []).length;
     const close = (html.match(new RegExp(`</${tag}>`, 'g')) || []).length;

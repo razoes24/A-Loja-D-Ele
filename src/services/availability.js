@@ -69,6 +69,7 @@ async function getSettings(db) {
     maxAdvanceDays: Number.isFinite(s.max_advance_days) ? s.max_advance_days : 60,
     slotStepMinutes: Number.isFinite(s.slot_step_minutes) ? s.slot_step_minutes : 15,
     bufferMinutes: Number.isFinite(s.buffer_minutes) ? s.buffer_minutes : 0,
+    clientChangeHours: Number.isFinite(s.client_change_hours) ? s.client_change_hours : 2,
   };
 }
 
@@ -96,9 +97,10 @@ function dayBounds(date) {
   return [time.startOfLocalDay(date).toISOString(), time.startOfLocalDay(time.addDays(date, 1)).toISOString()];
 }
 
-async function getSlotsForDay(db, { date, durationMin, now }) {
+/** excludeBookingId: ao remarcar, a própria marcação não conta como ocupada. */
+async function getSlotsForDay(db, { date, durationMin, now, excludeBookingId = null }) {
   const [from, to] = dayBounds(date);
-  const [settings, hoursMap, busy] = await Promise.all([getSettings(db), getWorkingHours(db), getBusyIntervals(db, from, to)]);
+  const [settings, hoursMap, busy] = await Promise.all([getSettings(db), getWorkingHours(db), getBusyIntervals(db, from, to, { excludeBookingId })]);
   return computeSlots({
     date, durationMin, now, busy,
     hours: hoursMap[time.weekdayOf(date)],
@@ -110,9 +112,9 @@ async function getSlotsForDay(db, { date, durationMin, now }) {
 }
 
 /** Para o calendário: que dias entre `from` e `to` (inclusive) têm pelo menos um slot livre. */
-async function getDaysAvailability(db, { from, to, durationMin, now }) {
+async function getDaysAvailability(db, { from, to, durationMin, now, excludeBookingId = null }) {
   const [settings, hoursMap, busy] = await Promise.all([
-    getSettings(db), getWorkingHours(db), getBusyIntervals(db, dayBounds(from)[0], dayBounds(to)[1]),
+    getSettings(db), getWorkingHours(db), getBusyIntervals(db, dayBounds(from)[0], dayBounds(to)[1], { excludeBookingId }),
   ]);
   const days = [];
   for (let d = from, i = 0; d <= to && i < 62; d = time.addDays(d, 1), i++) {
