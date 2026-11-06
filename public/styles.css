@@ -962,3 +962,231 @@ body.light .site-footer { border-top-color: var(--line); }
 }
 
 .home-sign { margin: 14px 0 0; font: italic 600 2rem/1 var(--serif); color: var(--gold); }
+
+/* ---------- Loja de produtos ---------- */
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.shop-head { padding-bottom: 10px; }
+.shop-head .home-lede { margin-bottom: 0; }
+.shop-list-wrap { padding-bottom: 40px; }
+.shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.shop-grid-home { margin: 6px 0 18px; }
+.product {
+  display: grid; align-content: start; gap: 6px; padding: 10px 10px 12px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(70, 52, 18, .06);
+  color: var(--text); text-decoration: none; scroll-margin-top: 90px;
+}
+.product.in-cart { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold), 0 6px 18px rgba(70, 52, 18, .1); }
+.product-link:hover { border-color: var(--gold); }
+.product-photo { position: relative; display: block; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #f3ecdf; }
+.product-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.product-nophoto { display: grid; place-items: center; width: 100%; height: 100%; font: 600 2.6rem var(--serif); color: var(--gold); background: linear-gradient(135deg, #f7f0e2, #eadfc8); }
+.product-badge { position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 999px; background: #b0412d; color: #fff; font: 800 .75rem var(--sans); }
+.product-name { margin: 2px 0 0; font: 600 1.2rem/1.2 var(--serif); }
+.product-desc { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--muted); }
+.product-price { margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.product-price strong { font: 800 1.05rem var(--sans); color: var(--accent); }
+.product-price s { font-size: .85rem; color: var(--muted); }
+.product-off { font: 800 .72rem var(--sans); color: #b0412d; }
+.product-add { margin-top: 4px; width: 100%; min-height: 40px; }
+.qty { margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qty-n { font: 800 1.1rem var(--sans); min-width: 2ch; text-align: center; }
+.shop-bar { position: sticky; bottom: 12px; }
+.shop-form-wrap, .shop-done { padding: 18px 18px 40px; }
+.shop-form-wrap .step-title { margin-top: 14px; }
+.shop-summary dd { text-align: right; }
+.shop-summary .shop-total { padding-top: 10px; border-top: 1px solid var(--line); font-weight: 800; }
+@media (min-width: 720px) {
+  .shop-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .shop-grid-home { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* Gestão: reservas na Agenda e lista de produtos nas Definições */
+.orders-card { border-color: rgba(201, 168, 98, .6); }
+.photo-pick { display: flex; align-items: center; gap: 14px; }
+.photo-preview, .photo-empty { width: 96px; height: 96px; flex: none; border-radius: 12px; object-fit: cover; border: 1px solid var(--line); }
+.photo-empty { display: grid; place-items: center; font-size: .78rem; color: var(--muted); background: var(--bg-2); }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo-actions label.btn { cursor: pointer; }
+textarea { width: 100%; padding: 10px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--bg-2); color: var(--text); font: 400 1rem/1.45 var(--sans); resize: vertical; }
+textarea:focus { border-color: var(--accent); }
+.products-admin { margin-bottom: 24px; }
+.products-admin .product-row { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 10px 12px; }
+.product-row.inactive { opacity: .65; }
+.product-thumb { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; font-size: 1.4rem; }
+.product-row-main { display: grid; gap: 2px; min-width: 0; }
+.product-row-main strong { overflow-wrap: anywhere; }
+.product-row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+@media (min-width: 640px) {
+  .products-admin .product-row { grid-template-columns: 56px 1fr auto; }
+  .product-row-actions { grid-column: auto; }
+}
+
+/* Na loja o aviso fica acima da barra "Reservar" */
+.shop-page .toast { bottom: 100px; }
+
+.badge-ready { background: var(--accent-soft); color: var(--accent); margin: 4px 0 0; width: fit-content; }
+
+/* Stock */
+.product.sold-out .product-photo img, .product.sold-out .product-nophoto { filter: grayscale(1); opacity: .55; }
+.product-soldout { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 6px 14px; border-radius: 999px; background: rgba(21, 48, 28, .88); color: #f6ecd2; font: 800 .8rem var(--sans); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.product-low { margin: 0; font: 800 .78rem var(--sans); color: #b0412d; }
+.stock-line { font-size: .85rem; font-weight: 700; color: var(--muted); }
+.stock-line.low { color: #e0a23c; }
+.stock-line.out { color: var(--danger); }
+body.light .stock-line.low { color: #a8672a; }
+
+/* ---------- Cabeçalho: Produtos + Faça a sua marcação ---------- */
+.home-header-ctas { display: flex; align-items: center; gap: 8px; flex: none; }
+.home-header-ctas .btn { white-space: nowrap; }
+@media (max-width: 560px) {
+  /* No telemóvel fica só o logótipo, para caberem os dois botões */
+  .home .brand-name { display: none; }
+  .home-header-ctas { gap: 6px; }
+  .home-header-ctas .btn-small { padding: 6px 12px; font-size: .84rem; }
+}
+
+/* Slogan por baixo do nome */
+.home-slogan { margin: 8px 0 0; font: italic 500 1.2rem/1.3 var(--serif); color: var(--gold); letter-spacing: .02em; }
+.home-title + .home-slogan + .home-lede { margin-top: 18px; }
+.home-title:has(+ .home-slogan)::after { display: none; }
+
+/* ---------- Limpeza de pele: vídeo grande ---------- */
+.skin { display: grid; gap: 22px; align-items: center; }
+.skin-video {
+  display: block; width: 100%; max-width: 360px; justify-self: center; height: auto; aspect-ratio: 464 / 776; object-fit: cover;
+  border-radius: 20px; background: #0b1f0e; box-shadow: 0 20px 44px rgba(40, 30, 10, .22), 0 0 0 1px rgba(168, 132, 63, .45);
+}
+.skin-text .btn { margin-top: 6px; }
+@media (min-width: 720px) {
+  .skin { grid-template-columns: 380px 1fr; gap: 48px; }
+  .skin-video { max-width: none; }
+}
+
+/* ---------- História: a garagem com menos destaque (fotos pequenas), a loja maior ---------- */
+.story-photos-3 { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.story-photos-3 img, .story-photos-3 img:first-child { grid-column: auto; aspect-ratio: 1; border-radius: 10px; }
+.story-group:first-child figcaption { font-size: 1.1rem; }
+@media (min-width: 720px) {
+  .story { grid-template-columns: 2fr 3fr; }
+  .story-photos-2 { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 719px) {
+  .story-photos-3 { max-width: 420px; }
+}
+
+/* ---------- Avaliações (carrossel) ---------- */
+.reviews-track {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 12px;
+  overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 4px 2px 8px; outline: none;
+}
+.reviews-track::-webkit-scrollbar { display: none; }
+.review-card-home {
+  margin: 0; scroll-snap-align: start; display: grid; align-content: start; gap: 10px; padding: 22px 20px;
+  border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(70, 52, 18, .07);
+}
+.review-card-home blockquote { margin: 0; }
+.review-card-home blockquote p { margin: 0; font: 500 1.2rem/1.45 var(--serif); color: var(--text); }
+.review-card-home figcaption { font-weight: 800; font-size: .9rem; color: var(--muted); }
+.review-stars { margin: 0; color: #d6a33c; letter-spacing: .12em; font-size: 1.05rem; }
+.reviews-nav { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 6px 0 18px; }
+.reviews-nav .icon-btn { width: 40px; height: 40px; font-size: 1.3rem; }
+.reviews-dots { display: flex; gap: 6px; }
+.reviews-dots span, .gallery-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--line); transition: background .2s, transform .2s; }
+.reviews-dots span.on, .gallery-dots span.on { background: var(--gold); transform: scale(1.25); }
+.review-google svg { flex: none; }
+@media (min-width: 720px) { .reviews-track { grid-auto-columns: calc((100% - 24px) / 3); } }
+
+/* ---------- Mapa ---------- */
+.home-map { position: relative; display: block; margin: 6px 0 4px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(70, 52, 18, .1); }
+.home-map img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; filter: saturate(.85) sepia(.12); }
+.map-pin {
+  position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -30px 0 0 -15px;
+  border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #1d4a27; box-shadow: 0 6px 14px rgba(0, 0, 0, .35);
+}
+.map-pin::after { content: ""; position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: #e2c787; }
+.map-credit { margin: 0 0 12px; font-size: .72rem; color: var(--muted); }
+.map-credit a { color: inherit; }
+
+/* ---------- Produtos: galeria de fotos (página /produtos) ---------- */
+.product-gallery { display: grid; grid-auto-flow: column; grid-auto-columns: 100%; width: 100%; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.product-gallery::-webkit-scrollbar { display: none; }
+.product-gallery img { scroll-snap-align: start; width: 100%; height: 100%; object-fit: cover; }
+.gallery-dots { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
+.gallery-dots span { background: rgba(255, 255, 255, .6); box-shadow: 0 0 2px rgba(0, 0, 0, .4); }
+.gallery-dots span.on { background: #fff; }
+
+/* Gestão: galeria do formulário do produto */
+.photo-gallery { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
+.photo-tile { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.photo-tile.main { box-shadow: 0 0 0 2px var(--accent); }
+.photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-tile-btn {
+  position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(0, 0, 0, .6); color: #fff; font: 700 .8rem/26px var(--sans); text-align: center; padding: 0;
+}
+.photo-tile-btn:not(.photo-tile-del) { right: auto; left: 4px; color: #e2c787; }
+.photo-main-tag { position: absolute; left: 4px; bottom: 4px; padding: 2px 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font: 800 .62rem var(--sans); text-transform: uppercase; letter-spacing: .06em; }
+.photo-gallery .photo-empty { width: 100%; height: 86px; grid-column: 1 / -1; }
+
+/* Gestão: página inicial (foto do topo e avaliações) */
+.site-hero-card { display: grid; gap: 10px; }
+.site-hero-preview { width: 180px; height: 240px; object-fit: cover; border-radius: 14px; border: 1px solid var(--line); }
+.reviews-admin { margin-bottom: 24px; }
+.review-row { display: grid !important; gap: 8px; }
+.review-row-main { display: grid; gap: 4px; min-width: 0; }
+.review-row-main .muted { overflow-wrap: anywhere; }
+
+/* História: fotos da garagem na vertical (retrato) e pequenas; a loja com o tamanho de antes, com lugar para o vídeo */
+.story-photos-3 img, .story-photos-3 img:first-child { aspect-ratio: 3 / 4; }
+.story-video, .story-video-slot { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; object-fit: cover; background: #0b1f0e; }
+.story-video-slot { display: grid; place-items: center; text-align: center; padding: 16px; border: 1px dashed rgba(226, 199, 135, .55); background: linear-gradient(135deg, #0f2a14, #1d4a27); color: #e2c787; font: 800 .8rem var(--sans); letter-spacing: .12em; text-transform: uppercase; }
+.story-video-slot span::before { content: "▶"; display: block; margin-bottom: 8px; font-size: 1.6rem; letter-spacing: 0; }
+@media (min-width: 720px) {
+  .story { grid-template-columns: 3fr 2fr; }
+  .story-photos-2 { grid-template-columns: 1fr; }
+}
+
+/* História: a garagem numa coluna pequena (fotos uma por baixo da outra); a loja maior ao lado, com o vídeo */
+.story-photos-3 img, .story-photos-3 img:first-child { aspect-ratio: 1; }
+@media (min-width: 720px) {
+  .story { grid-template-columns: 1fr 3fr; gap: 32px; align-items: start; }
+  .story-photos-3 { grid-template-columns: 1fr; gap: 8px; max-width: 220px; }
+  .story-photos-3 img, .story-photos-3 img:first-child { aspect-ratio: 4 / 3; }
+  .story-group:first-child figcaption { font-size: 1rem; }
+  .story-photos-2 { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .story-photos-2 img:first-child { grid-column: 1 / -1; }
+}
+
+/* Computador: as 2 fotos da loja uma por cima da outra e o vídeo ao lado direito, com a altura das duas */
+@media (min-width: 720px) {
+  .story-photos-2 { grid-template-columns: 1.2fr 1fr; grid-template-rows: auto auto; gap: 10px; }
+  .story-photos-2 img:first-child { grid-column: 1; grid-row: 1; }
+  .story-photos-2 img:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .story-photos-2 .story-video-slot, .story-photos-2 .story-video { grid-column: 2; grid-row: 1 / span 2; aspect-ratio: auto; height: 100%; min-height: 0; }
+}
+
+/* Computador: o vídeo da loja na horizontal, ao lado direito das duas fotos (centrado na altura delas) */
+@media (min-width: 720px) {
+  .story-photos-2 .story-video-slot, .story-photos-2 .story-video { grid-column: 2; grid-row: 1 / span 2; align-self: center; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+}
+
+/* Computador: fotos da loja mais estreitas e vídeo maior, para os blocos ficarem equilibrados */
+@media (min-width: 720px) {
+  .story { grid-template-columns: 200px 1fr; gap: 36px; }
+  .story-photos-3 { max-width: none; }
+  .story-photos-3 img, .story-photos-3 img:first-child { aspect-ratio: 16 / 10; }
+  .story-photos-2 { grid-template-columns: 1fr 1.45fr; gap: 12px; align-items: center; }
+}
+
+/* Computador: o vídeo da loja por cima e as duas fotos por baixo, lado a lado */
+@media (min-width: 720px) {
+  .story-photos-2 { grid-template-columns: 1fr 1fr; align-items: start; gap: 12px; }
+  .story-photos-2 .story-video-slot, .story-photos-2 .story-video { grid-column: 1 / -1; grid-row: 1; align-self: auto; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+  .story-photos-2 img:first-child { grid-column: 1; grid-row: 2; }
+  .story-photos-2 img:nth-child(2) { grid-column: 2; grid-row: 2; }
+}
+
+/* Cartões de exemplo do carrossel (até haver avaliações verdadeiras) */
+.review-card-home.is-placeholder { border-style: dashed; background: rgba(255, 252, 246, .6); }
+.review-card-home.is-placeholder blockquote p { color: var(--muted); }
+.review-card-home.is-placeholder figcaption { font-weight: 600; opacity: .7; }

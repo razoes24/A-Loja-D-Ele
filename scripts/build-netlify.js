@@ -59,6 +59,7 @@ async function main() {
     `/privacidade  ${FN}/privacidade  200!`,
     `${config.adminPath}  ${config.adminPath}/index.html  200`,
     '/marcar  /marcar.html  200',
+    '/produtos  /produtos.html  200',
     '',
   ].join('\n'));
 
@@ -67,6 +68,7 @@ async function main() {
     '/*', sec,
     '/sw.js', '  Cache-Control: no-cache', '  Service-Worker-Allowed: /',
     '/marcar', '  Cache-Control: no-cache',
+    '/produtos', '  Cache-Control: no-cache',
     '/fonts/*', '  Cache-Control: public, max-age=2592000, immutable',
     `${config.adminPath}`, '  X-Robots-Tag: noindex, nofollow', '  Cache-Control: no-store',
     `${config.adminPath}/*`, '  X-Robots-Tag: noindex, nofollow', '  Cache-Control: no-store',

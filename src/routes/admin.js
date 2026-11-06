@@ -11,6 +11,9 @@ const admin = require('../services/admin');
 const messages = require('../services/messages');
 const billing = require('../services/billing');
 const clients = require('../services/clients');
+const products = require('../services/products');
+const sitePhotos = require('../services/sitePhotos');
+const reviews = require('../services/reviews');
 const clientEmails = require('../notifiers/clientEmails');
 const email = require('../notifiers/email');
 const push = require('../notifiers/push');
@@ -161,6 +164,63 @@ router.get('/clients', async (req, res) => {
 });
 router.get('/clients/:id', async (req, res) => {
   res.json(await clients.clientHistory(req.app.locals.db, req.params.id, { now: clock.now() }));
+});
+
+/* ---------- Produtos e reservas ---------- */
+
+router.get('/products', async (req, res) => {
+  res.json({ products: await products.listProducts(req.app.locals.db, { includeInactive: true }) });
+});
+router.post('/products', async (req, res) => {
+  res.status(201).json({ product: await products.createProduct(req.app.locals.db, req.body) });
+});
+router.put('/products/order', async (req, res) => {
+  res.json({ products: await products.reorderProducts(req.app.locals.db, (req.body || {}).ids) });
+});
+router.put('/products/:id', async (req, res) => {
+  res.json({ product: await products.updateProduct(req.app.locals.db, idParam(req), req.body) });
+});
+router.delete('/products/:id', async (req, res) => {
+  res.json(await products.deleteProduct(req.app.locals.db, idParam(req)));
+});
+router.get('/product-orders', async (req, res) => {
+  const status = ['pending', 'all'].includes(req.query.status) ? req.query.status : 'pending';
+  res.json({ orders: await products.listOrders(req.app.locals.db, { status }) });
+});
+router.put('/product-orders/:id', async (req, res) => {
+  const db = req.app.locals.db;
+  const status = String((req.body || {}).status || '');
+  const order = await products.setOrderStatus(db, idParam(req), status, clock.now());
+  // "Está pronto": o cliente que deixou email recebe o aviso (um erro no email não desfaz o estado)
+  let emailStatus = null;
+  if (status === 'ready') {
+    try { emailStatus = (await clientEmails.sendOrderReady(db, order)).status; } catch { emailStatus = 'failed'; }
+  }
+  res.json({ order, email: emailStatus });
+});
+
+/* ---------- Página inicial: foto do topo e avaliações ---------- */
+
+router.put('/site-photo/:slot', async (req, res) => {
+  res.json({ photos: await sitePhotos.setPhoto(req.app.locals.db, req.params.slot, (req.body || {}).photo) });
+});
+router.delete('/site-photo/:slot', async (req, res) => {
+  res.json({ photos: await sitePhotos.resetPhoto(req.app.locals.db, req.params.slot) });
+});
+router.get('/reviews', async (req, res) => {
+  res.json({ reviews: await reviews.listReviews(req.app.locals.db), googleReviewUrl: config.googleReviewUrl || null });
+});
+router.post('/reviews', async (req, res) => {
+  res.status(201).json({ review: await reviews.createReview(req.app.locals.db, req.body) });
+});
+router.put('/reviews/order', async (req, res) => {
+  res.json({ reviews: await reviews.reorderReviews(req.app.locals.db, (req.body || {}).ids) });
+});
+router.put('/reviews/:id', async (req, res) => {
+  res.json({ review: await reviews.updateReview(req.app.locals.db, idParam(req), req.body) });
+});
+router.delete('/reviews/:id', async (req, res) => {
+  res.json(await reviews.deleteReview(req.app.locals.db, idParam(req)));
 });
 
 /* ---------- Pedidos de avaliação por WhatsApp ---------- */

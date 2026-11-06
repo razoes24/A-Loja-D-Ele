@@ -12,6 +12,9 @@ const whatsapp = require('../notifiers/whatsapp');
 const push = require('../notifiers/push');
 const clientEmails = require('../notifiers/clientEmails');
 const calendar = require('../services/calendar');
+const products = require('../services/products');
+const sitePhotos = require('../services/sitePhotos');
+const reviews = require('../services/reviews');
 
 const router = express.Router();
 
@@ -49,6 +52,11 @@ router.get('/info', async (req, res) => {
     address: config.shopAddress,
     contact: config.shopContact,
     hours: await publicHours(req.app.locals.db),
+    // Foto do topo trocada pelo barbeiro (null = a original do site)
+    heroPhotoUrl: (await sitePhotos.photoUrls(req.app.locals.db)).hero,
+    // Avaliações escolhidas pelo barbeiro e o link para deixar uma no Google
+    reviews: await reviews.listReviews(req.app.locals.db),
+    googleReviewUrl: config.googleReviewUrl || null,
   });
 });
 
@@ -91,6 +99,48 @@ router.post('/bookings', async (req, res) => {
   const notify = Promise.allSettled([whatsapp.notifyNewBooking(db, row), push.notifyNewBooking(db, row), clientEmails.sendConfirmation(db, row, { now: clock.now() })]);
   if (config.serverless) await Promise.race([notify, new Promise((r) => setTimeout(r, 4000))]);
   res.status(201).json({ booking: bookings.present(row), calendar: calendar.links(row), manageToken: row.manage_token });
+});
+
+/* ---------- Produtos (reservar e pagar na loja) ---------- */
+
+router.get('/products', async (req, res) => {
+  res.json({ products: await products.listProducts(req.app.locals.db) });
+});
+
+/** Fotos guardadas na BD. O endereço leva a versão (?v=…): quando a foto muda, muda o endereço, por isso pode ficar em cache. */
+function sendPhoto(res, photo) {
+  if (!photo) throw new HttpError(404, 'Foto não encontrada.');
+  res.set({ 'Content-Type': photo.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+  res.send(photo.body);
+}
+const posInt = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
+
+router.get('/products/:id/photo', async (req, res) => {
+  const id = posInt(req.params.id);
+  sendPhoto(res, id && await products.getPhoto(req.app.locals.db, id));
+});
+router.get('/products/:id/photos/:photoId', async (req, res) => {
+  const id = posInt(req.params.id);
+  const photoId = posInt(req.params.photoId);
+  sendPhoto(res, id && photoId && await products.getPhoto(req.app.locals.db, id, photoId));
+});
+router.get('/site-photo/:slot', async (req, res) => {
+  if (!sitePhotos.SLOTS.includes(req.params.slot)) throw new HttpError(404, 'Foto não encontrada.');
+  sendPhoto(res, await sitePhotos.getPhoto(req.app.locals.db, req.params.slot));
+});
+
+router.post('/product-orders', async (req, res) => {
+  const db = req.app.locals.db;
+  const body = req.body || {};
+  if (typeof body.website === 'string' && body.website.trim() !== '') {
+    console.warn(`[anti-spam] Honeypot preenchido numa reserva de produtos a partir de ${req.ip}`);
+    throw new HttpError(400, 'Não foi possível concluir a reserva.');
+  }
+  const order = await products.createOrder(db, body, { now: clock.now(), ip: req.ip });
+  console.log(`[produtos] Reserva #${order.id}: ${order.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}`);
+  const notify = Promise.allSettled([push.notifyProductOrder(db, order), clientEmails.sendOrderConfirmation(db, order)]);
+  if (config.serverless) await Promise.race([notify, new Promise((r) => setTimeout(r, 4000))]);
+  res.status(201).json({ order: { id: order.id, items: order.items, totalCents: order.totalCents, totalLabel: order.totalLabel } });
 });
 
 /* ---------- O cliente gere a sua marcação (link nos emails: /marcar?gerir=…) ---------- */

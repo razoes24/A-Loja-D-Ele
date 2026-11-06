@@ -39,4 +39,24 @@ function sendConfirmation(db, row, opts) {
   return sendTemplate(db, 'confirm', row, opts);
 }
 
-module.exports = { sendConfirmation, sendTemplate, calendarFooter };
+/** Emails da reserva de produtos: 'order' (reserva recebida) e 'order_ready' (pronta a levantar). Só com email e se estiverem ligados. */
+async function sendOrderEmail(db, kind, order, { sendEmail = email.sendEmail, cfg = config } = {}) {
+  if (!order.customerEmail) return { status: 'skipped', reason: 'sem email' };
+  const tpl = await messages.get(db, kind);
+  if (!tpl.enabled) return { status: 'skipped', reason: 'desligado' };
+  const msg = messages.render(tpl, messages.variablesForOrder(order, { cfg }));
+  try {
+    const r = await sendEmail({ to: order.customerEmail, ...msg, replyTo: cfg.replyTo || undefined });
+    await logNotification(db, { channel: 'email', kind, recipient: order.customerEmail, status: r && r.status === 'console' ? 'console' : 'sent' });
+    return { status: 'sent' };
+  } catch (e) {
+    await logNotification(db, { channel: 'email', kind, recipient: order.customerEmail, status: 'failed', error: e.message });
+    console.error(`[email] Falhou o email (${kind}) da reserva de produtos #${order.id}: ${e.message}`);
+    throw e;
+  }
+}
+
+const sendOrderConfirmation = (db, order, opts) => sendOrderEmail(db, 'order', order, opts);
+const sendOrderReady = (db, order, opts) => sendOrderEmail(db, 'order_ready', order, opts);
+
+module.exports = { sendConfirmation, sendOrderConfirmation, sendOrderReady, sendTemplate, calendarFooter };

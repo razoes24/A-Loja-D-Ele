@@ -25,7 +25,10 @@
         <img class="brand-logo" src="/img/icon-192.png" alt="" width="44" height="44">
         <span class="brand-name js-shop-name">A Loja d'Ele</span>
       </a>
-      <a class="btn btn-primary btn-small home-header-cta" href="/marcar">Marcar</a>
+      <nav class="home-header-ctas" aria-label="Atalhos">
+        <a class="btn btn-ghost btn-small" href="/produtos">Produtos</a>
+        <a class="btn btn-primary btn-small home-header-cta" href="/marcar">Faça a sua marcação</a>
+      </nav>
     </div>
   </header>
 
@@ -35,14 +38,15 @@
         <div class="home-hero-text">
           <p class="home-eyebrow">Barbearia</p>
           <h1 class="home-title js-shop-name">A Loja d'Ele</h1>
+          <p class="home-slogan">Inspired by Nature, Desired for Men</p>
           <p class="home-lede">Cortes, barba e cuidado de pele, num espaço feito para o homem encontrar o seu momento. Escolha o serviço, o dia e a hora: a marcação fica feita em menos de um minuto.</p>
           <div class="home-ctas">
-            <a class="btn btn-primary" href="/marcar">Marcar agora</a>
+            <a class="btn btn-primary" href="/marcar">Faça a sua marcação</a>
             <a class="btn btn-ghost" href="#servicos">Serviços e preços</a>
           </div>
         </div>
         <figure class="home-hero-photo">
-          <img src="/img/loja/a-cortar.webp" alt="O Pedro a cortar o cabelo a um cliente na loja" width="1050" height="1400" fetchpriority="high">
+          <img id="hero-photo" src="/img/loja/a-cortar.webp" alt="O Pedro a cortar o cabelo a um cliente na loja" width="1050" height="1400" fetchpriority="high">
           <img class="home-hero-badge" src="/img/icon-192.png" alt="" width="64" height="64">
         </figure>
       </div>
@@ -73,6 +77,9 @@
             <div class="story-photos story-photos-2">
               <img src="/img/loja/loja-sala.webp" alt="Interior da loja: sofá verde, cadeiras de barbeiro e cadeira-carro para crianças" width="1400" height="1050" loading="lazy">
               <img src="/img/loja/loja-balcao.webp" alt="Balcão, lavatório e produtos na loja, com o letreiro A Loja d'Ele" width="1400" height="1050" loading="lazy">
+              <!-- LUGAR DO VÍDEO DA LOJA: quando houver o vídeo, trocar o bloco abaixo por
+                   <video class="story-video" src="/img/loja/loja.mp4" poster="/img/loja/loja.webp" width="468" height="832" controls playsinline preload="none" aria-label="Vídeo da loja"></video> -->
+              <div class="story-video-slot" role="img" aria-label="Vídeo da loja, em breve"><span>Vídeo da loja em breve</span></div>
             </div>
           </figure>
         </div>
@@ -87,7 +94,7 @@
           <li><strong>Todo o tipo de corte</strong><span>Do clássico ao fade, com a mesma atenção. E a barba, feita à medida do seu rosto.</span></li>
           <li><strong>Cuidado com a pele</strong><span>Limpezas de pele e remoção dos pelos que crescem onde não favorecem.</span></li>
           <li><strong>Um momento seu</strong><span>Renovar o visual e, ao mesmo tempo, relaxar. Sem pressa.</span></li>
-          <li><strong>Flexibilidade</strong><span>Damos prioridade às marcações, mas se precisar de vir já, atendemos sempre que houver horário livre.</span></li>
+          <li><strong>Flexibilidade</strong><span>Damos prioridade às marcações, mas conseguimos sempre encaixar quem não a tem!</span></li>
         </ul>
       </div>
     </section>
@@ -110,11 +117,53 @@
             <figcaption>Desenhos para os mais novos</figcaption>
           </figure>
           <figure class="work">
-            <video src="/img/loja/limpeza-de-pele.mp4" poster="/img/loja/limpeza-de-pele.webp" width="464" height="776" controls playsinline preload="none" aria-label="Vídeo de uma limpeza de pele na loja"></video>
-            <figcaption>Limpeza de pele</figcaption>
+            <video src="/img/loja/classico.mp4" poster="/img/loja/classico.webp" width="468" height="832" muted loop playsinline autoplay preload="metadata" aria-label="Corte clássico"></video>
+            <figcaption>Clássico</figcaption>
           </figure>
         </div>
         <p class="home-note works-more"><a class="ig-link" href="https://www.instagram.com/a.loja.d.ele/" target="_blank" rel="noopener noreferrer" aria-label="Instagram @a.loja.d.ele"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/></svg><span>@a.loja.d.ele</span></a></p>
+      </div>
+    </section>
+
+    <section class="home-section home-section-alt" id="limpeza" aria-labelledby="limpeza-title">
+      <div class="wrap skin">
+        <video class="skin-video" src="/img/loja/limpeza-de-pele.mp4" poster="/img/loja/limpeza-de-pele.webp" width="464" height="776" controls muted playsinline preload="metadata" aria-label="Vídeo de uma limpeza de pele na loja"></video>
+        <div class="skin-text">
+          <p class="home-eyebrow">Cuidado de pele</p>
+          <h2 class="home-h2" id="limpeza-title">Limpeza de pele</h2>
+          <p class="home-p">Na A Loja d'Ele, cuidar de si não acaba no corte. A limpeza de pele tira as impurezas, desobstrui os poros e deixa o rosto mais leve e fresco.</p>
+          <p class="home-p">É também um momento para relaxar: deita-se, fecha os olhos e nós tratamos do resto. E se houver pelos a crescer onde não favorecem, também tratamos disso.</p>
+          <a class="btn btn-primary" href="/marcar">Faça a sua marcação</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section" id="avaliacoes" aria-labelledby="avaliacoes-title" hidden>
+      <div class="wrap">
+        <p class="home-eyebrow">Avaliações</p>
+        <h2 class="home-h2" id="avaliacoes-title">O que dizem os clientes</h2>
+        <div class="reviews-wrap" id="home-reviews-wrap" hidden>
+          <div class="reviews-track" id="home-reviews" tabindex="0" aria-label="Avaliações dos clientes (deslize para ver mais)"></div>
+          <div class="reviews-nav">
+            <button type="button" class="icon-btn" id="reviews-prev" aria-label="Avaliação anterior">‹</button>
+            <span class="reviews-dots" id="reviews-dots" aria-hidden="true"></span>
+            <button type="button" class="icon-btn" id="reviews-next" aria-label="Avaliação seguinte">›</button>
+          </div>
+        </div>
+        <a class="btn btn-primary review-google" id="home-review-link" href="#" target="_blank" rel="noopener noreferrer" hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.5L12 17.2l-5.9 3.3 1.3-6.5-4.9-4.6 6.6-.8z"/></svg>
+          <span>Avaliar no Google</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="home-section" id="produtos" aria-labelledby="produtos-title" hidden>
+      <div class="wrap">
+        <p class="home-eyebrow">Loja</p>
+        <h2 class="home-h2" id="produtos-title">Produtos</h2>
+        <p class="home-p">Reserve online e pague quando levantar na loja.</p>
+        <div class="shop-grid shop-grid-home" id="home-products"></div>
+        <a class="btn btn-primary" href="/produtos">Ver todos os produtos</a>
       </div>
     </section>
 
@@ -125,8 +174,8 @@
         <ul class="home-services" id="home-services" aria-busy="true">
           <li class="muted loading">A carregar serviços…</li>
         </ul>
-        <p class="muted small home-note">Pode juntar dois serviços na mesma marcação (por exemplo, corte e barba).</p>
-        <a class="btn btn-primary" href="/marcar">Escolher e marcar</a>
+        <p class="muted small home-note">Pode juntar dois serviços na mesma marcação (por exemplo, cabelo e barba).</p>
+        <a class="btn btn-primary" href="/marcar">Faça a sua marcação</a>
       </div>
     </section>
 
@@ -143,7 +192,12 @@
           <h2 class="home-h2">Visite-nos</h2>
           <p class="home-p" id="home-address" hidden></p>
           <p class="home-p" id="home-contact" hidden></p>
-          <a class="btn btn-ghost" id="home-map" href="https://share.google/WUdCoaQwHjeICC8Fa" target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
+          <a class="home-map" href="https://maps.app.goo.gl/fYwGGo8Us4t7jNxm7" target="_blank" rel="noopener noreferrer" aria-label="Abrir a localização no Google Maps">
+            <img src="/img/mapa.webp" alt="Mapa com a localização da barbearia, na Rua das Chãs, em Torres Novas" width="640" height="400" loading="lazy">
+            <span class="map-pin" aria-hidden="true"></span>
+          </a>
+          <p class="map-credit">Mapa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">contribuidores do OpenStreetMap</a></p>
+          <a class="btn btn-ghost" id="home-map" href="https://maps.app.goo.gl/fYwGGo8Us4t7jNxm7" target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
           <p class="home-p"><a class="ig-link" href="https://www.instagram.com/a.loja.d.ele/" target="_blank" rel="noopener noreferrer" aria-label="Instagram @a.loja.d.ele"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/></svg><span>@a.loja.d.ele</span></a></p>
         </div>
       </div>
@@ -153,7 +207,7 @@
       <div class="wrap">
         <h2 class="home-h2">Está na hora de um corte?</h2>
         <p class="home-p">Veja as horas livres e marque já. Recebe a confirmação por email, com um link para mudar a hora ou cancelar se precisar.</p>
-        <a class="btn btn-primary" href="/marcar">Marcar agora</a>
+        <a class="btn btn-primary" href="/marcar">Faça a sua marcação</a>
       </div>
     </section>
   </main>

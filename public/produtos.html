@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5efe3">
+  <meta name="description" content="Produtos de barbearia da A Loja d'Ele. Reserve online e pague quando levantar na loja.">
+  <title>Produtos · A Loja d'Ele</title>
+  <link rel="icon" href="/img/favicon-48.png" type="image/png">
+  <link rel="icon" href="/img/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/site.js" defer></script>
+</head>
+<body class="light home shop-page">
+  <a class="skip-link" href="#main">Saltar para o conteúdo</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">
+        <img class="brand-logo" src="/img/icon-192.png" alt="" width="44" height="44">
+        <span class="brand-name js-shop-name">A Loja d'Ele</span>
+      </a>
+      <a class="btn btn-primary btn-small home-header-cta" href="/marcar">Faça a sua marcação</a>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="home-section shop-head">
+      <div class="wrap">
+        <p class="home-eyebrow">Loja</p>
+        <h1 class="home-title">Produtos</h1>
+        <p class="home-lede">Os produtos que usamos e recomendamos. Reserve aqui e pague quando os levantar na loja, por exemplo no dia do seu corte.</p>
+      </div>
+    </section>
+
+    <section class="wrap shop-list-wrap" id="shop-list-view" aria-label="Produtos">
+      <div class="shop-grid" id="shop-grid" aria-busy="true">
+        <p class="muted loading">A carregar produtos…</p>
+      </div>
+      <div class="svc-bar shop-bar" id="shop-bar" hidden>
+        <p class="svc-bar-text" id="shop-bar-text" aria-live="polite"></p>
+        <button type="button" class="btn btn-primary" id="shop-continue">Reservar</button>
+      </div>
+    </section>
+
+    <!-- Dados do cliente e confirmação da reserva -->
+    <section class="wrap shop-form-wrap" id="shop-form-view" aria-labelledby="shop-form-title" hidden>
+      <button type="button" class="btn btn-small btn-ghost" id="shop-back">‹ Voltar aos produtos</button>
+      <h2 class="step-title" id="shop-form-title" tabindex="-1">A sua reserva</h2>
+      <div class="card"><dl class="review-list shop-summary" id="shop-summary"></dl></div>
+      <form id="shop-form" class="form card" novalidate>
+        <div class="field">
+          <label for="o-name">Nome</label>
+          <input id="o-name" name="name" autocomplete="name" required minlength="2" maxlength="80">
+        </div>
+        <div class="field">
+          <label for="o-phone">Telemóvel</label>
+          <input id="o-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="912 345 678">
+        </div>
+        <div class="field">
+          <label for="o-email">Email <span class="opt">(opcional)</span></label>
+          <input id="o-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="254">
+        </div>
+        <div class="hp" aria-hidden="true">
+          <label for="o-website">Deixe este campo em branco</label>
+          <input id="o-website" name="nao_preencher" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore>
+        </div>
+        <div class="field field-check">
+          <input id="o-consent" name="consent" type="checkbox" required>
+          <label for="o-consent">Aceito os <a class="link" href="/privacidade" target="_blank" rel="noopener">termos e a política de privacidade</a>.</label>
+        </div>
+        <p class="hint">Não paga nada agora. Avisamos por telefone ou WhatsApp quando estiver pronto a levantar.</p>
+        <p class="form-error" id="shop-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-block" id="shop-submit">Confirmar reserva</button>
+      </form>
+    </section>
+
+    <section class="wrap shop-done" id="shop-done-view" aria-labelledby="shop-done-title" hidden>
+      <div class="ticket">
+        <p class="ticket-eyebrow">Reserva feita</p>
+        <h2 class="step-title" id="shop-done-title" tabindex="-1">Obrigado! Fica guardado para si.</h2>
+        <dl class="ticket-details" id="shop-done-details"></dl>
+        <p class="muted small">Paga na loja quando levantar. Avisamos quando estiver pronto.</p>
+        <div class="home-ctas">
+          <a class="btn btn-primary" href="/marcar">Faça a sua marcação</a>
+          <a class="btn btn-ghost" href="/produtos">Ver mais produtos</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p class="muted small"><a class="link" href="/">Página inicial</a> · <a class="link" href="/privacidade">Termos e privacidade</a></p>
+      <p class="credit">Desenvolvido por <a href="mailto:pedro@razoes.dev">pedro@razoes.dev</a></p>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

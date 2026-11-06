@@ -161,6 +161,74 @@ async function migrate(db) {
   await db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_manage_token ON bookings (manage_token)');
   // Marcações futuras já existentes também ganham o link (os emails de lembrete passam a levá-lo)
   await db.run("UPDATE bookings SET manage_token = lower(hex(randomblob(24))) WHERE manage_token IS NULL AND status = 'confirmed' AND start_at > ?", new Date().toISOString());
+  // Loja de produtos (reservar e pagar na loja). A foto fica na própria BD (as funções do Netlify não guardam ficheiros).
+  await db.script(`
+    CREATE TABLE IF NOT EXISTS products (
+      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+      name                  TEXT    NOT NULL,
+      description           TEXT,
+      price_cents           INTEGER NOT NULL CHECK (price_cents > 0),
+      original_price_cents  INTEGER,
+      active                INTEGER NOT NULL DEFAULT 1,
+      sort_order            INTEGER NOT NULL DEFAULT 0,
+      photo_type            TEXT,
+      photo_data            TEXT,
+      photo_version         INTEGER,
+      created_at            TEXT    NOT NULL,
+      updated_at            TEXT
+    );
+    CREATE TABLE IF NOT EXISTS product_orders (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_name   TEXT    NOT NULL,
+      customer_phone  TEXT    NOT NULL,
+      customer_email  TEXT,
+      items_json      TEXT    NOT NULL,
+      total_cents     INTEGER NOT NULL,
+      status          TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done','cancelled')),
+      created_at      TEXT    NOT NULL,
+      updated_at      TEXT,
+      created_ip      TEXT,
+      ready_at        TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_product_orders_status ON product_orders (status, created_at);
+  `);
+  // Fotos da página inicial trocadas pelo barbeiro, avaliações escolhidas por ele e várias fotos por produto (até 6)
+  await db.script(`
+    CREATE TABLE IF NOT EXISTS site_photos (
+      slot     TEXT PRIMARY KEY,
+      type     TEXT NOT NULL,
+      data     TEXT NOT NULL,
+      version  INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS reviews (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      author      TEXT    NOT NULL,
+      rating      INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      text        TEXT    NOT NULL,
+      sort_order  INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT    NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS product_photos (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id  INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      sort_order  INTEGER NOT NULL DEFAULT 0,
+      type        TEXT    NOT NULL,
+      data        TEXT    NOT NULL,
+      version     INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_product_photos ON product_photos (product_id, sort_order);
+  `);
+  // A foto única que os produtos tinham passa a ser a primeira da galeria
+  await db.run(`INSERT INTO product_photos (product_id, sort_order, type, data, version)
+    SELECT id, 0, photo_type, photo_data, COALESCE(photo_version, 1) FROM products
+    WHERE photo_data IS NOT NULL AND NOT EXISTS (SELECT 1 FROM product_photos pp WHERE pp.product_id = products.id)`);
+  await db.run('UPDATE products SET photo_type = NULL, photo_data = NULL WHERE photo_data IS NOT NULL');
+  // Stock dos produtos: NULL = sem controlo de stock (sem limite)
+  const productCols = new Set((await db.all('PRAGMA table_info(products)')).map((c) => c.name));
+  if (!productCols.has('stock')) await db.run('ALTER TABLE products ADD COLUMN stock INTEGER');
+  // "Está pronto a levantar": a reserva continua por levantar (pending) mas com a data do aviso
+  const orderCols = new Set((await db.all('PRAGMA table_info(product_orders)')).map((c) => c.name));
+  if (!orderCols.has('ready_at')) await db.run('ALTER TABLE product_orders ADD COLUMN ready_at TEXT');
   const svcCols = new Set((await db.all('PRAGMA table_info(services)')).map((c) => c.name));
   if (!svcCols.has('deleted')) await db.run('ALTER TABLE services ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {

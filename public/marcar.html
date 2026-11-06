@@ -108,8 +108,8 @@
           </div>
           <!-- Honeypot anti-spam: invisível para pessoas -->
           <div class="hp" aria-hidden="true">
-            <label for="f-website">Website</label>
-            <input id="f-website" name="website" tabindex="-1" autocomplete="off">
+            <label for="f-website">Deixe este campo em branco</label>
+            <input id="f-website" name="nao_preencher" tabindex="-1" autocomplete="off" data-lpignore="true" data-1p-ignore>
           </div>
           <div class="field field-check">
             <input id="f-consent" name="consent" type="checkbox" required aria-describedby="e-consent">
@@ -177,6 +177,12 @@
           <button type="button" class="settings-item" data-open="services">
             <span><strong>Serviços</strong><small>Nomes, durações e preços</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
+          <button type="button" class="settings-item" data-open="site">
+            <span><strong>Página inicial</strong><small>Foto do topo e avaliações dos clientes</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="settings-item" data-open="products">
+            <span><strong>Produtos</strong><small>Loja: fotos, descrições, preços e descontos</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
           <button type="button" class="settings-item" data-open="hours">
             <span><strong>Horário e regras</strong><small>Dias, horas de abertura e marcações online</small></span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -211,6 +217,11 @@
             <button type="button" class="btn btn-small btn-primary" id="push-prompt-enable" hidden>Ativar</button>
           </div>
         </div>
+        <section class="card review-card orders-card" id="orders-card" aria-labelledby="orders-title" hidden>
+          <h2 class="review-title" id="orders-title">Produtos reservados <span class="review-count" id="orders-count"></span></h2>
+          <p class="muted small">Por levantar e pagar na loja. Quando o cliente levar os produtos, toque em "Entregue".</p>
+          <ul class="review-req-list" id="orders-list"></ul>
+        </section>
         <section class="card review-card" id="review-card" aria-labelledby="review-title" hidden>
           <h2 class="review-title" id="review-title">Por pedir avaliação <span class="review-count" id="review-count"></span></h2>
           <p class="muted small">Clientes atendidos nos últimos 7 dias. O WhatsApp abre com a mensagem pronta; é só enviar.</p>
@@ -317,6 +328,71 @@
           <p class="form-error" id="service-error" role="alert"></p>
           <button type="submit" class="btn btn-primary">Adicionar serviço</button>
         </form>
+      </section>
+
+      <!-- Página inicial: foto do topo e avaliações -->
+      <section class="panel" id="panel-site" aria-label="Página inicial" hidden>
+        <div class="card site-hero-card">
+          <h2 class="panel-title">Foto do topo</h2>
+          <p class="muted small">É a primeira foto que os clientes veem na página inicial. Uma foto na vertical fica melhor.</p>
+          <img id="site-hero-preview" class="site-hero-preview" alt="Foto do topo da página inicial" width="300" height="400">
+          <div class="photo-actions">
+            <label class="btn btn-small btn-primary" for="site-hero-file">Trocar foto</label>
+            <input id="site-hero-file" type="file" accept="image/*" class="visually-hidden">
+            <button type="button" class="btn btn-small btn-ghost" id="site-hero-reset" hidden>Repor a original</button>
+          </div>
+          <p class="form-error" id="site-hero-error" role="alert"></p>
+        </div>
+
+        <form id="review-form" class="form card" novalidate>
+          <h2 class="panel-title" id="review-form-title">Avaliações na página inicial</h2>
+          <p class="muted small">Copie do Google as avaliações de que mais gosta: aparecem num carrossel na página inicial, com o botão para os clientes avaliarem no Google.</p>
+          <p class="hint" id="rv-google-status"></p>
+          <div class="grid-2">
+            <div class="field"><label for="rv-author">Nome do cliente</label><input id="rv-author" name="author" maxlength="60" required></div>
+            <div class="field"><label for="rv-rating">Estrelas</label>
+              <select id="rv-rating" name="rating"><option value="5">★★★★★ (5)</option><option value="4">★★★★ (4)</option><option value="3">★★★ (3)</option><option value="2">★★ (2)</option><option value="1">★ (1)</option></select>
+            </div>
+          </div>
+          <div class="field"><label for="rv-text">Texto da avaliação</label><textarea id="rv-text" name="text" maxlength="600" rows="3" required></textarea></div>
+          <p class="form-error" id="review-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary" id="review-submit">Adicionar avaliação</button>
+          <button type="button" class="btn btn-ghost" id="review-cancel" hidden>Cancelar alteração</button>
+        </form>
+        <ul id="reviews-admin" class="plain-list reviews-admin"></ul>
+      </section>
+
+      <!-- Produtos (loja) -->
+      <section class="panel" id="panel-products" aria-label="Produtos" hidden>
+        <form id="product-form" class="form card" novalidate>
+          <h2 class="panel-title" id="product-form-title">Novo produto</h2>
+          <div class="field">
+            <p class="label-like">Fotos <span class="opt">(até 6; a primeira é a principal)</span></p>
+            <ul class="photo-gallery" id="pr-photos" aria-live="polite"></ul>
+            <div class="photo-actions">
+              <label class="btn btn-small btn-ghost" for="pr-photo" id="pr-photo-add">Adicionar fotos</label>
+              <input id="pr-photo" type="file" accept="image/*" multiple class="visually-hidden">
+            </div>
+          </div>
+          <div class="field"><label for="pr-name">Nome</label><input id="pr-name" name="name" maxlength="80" required></div>
+          <div class="field"><label for="pr-desc">Descrição <span class="opt">(opcional)</span></label><textarea id="pr-desc" name="description" maxlength="500" rows="3"></textarea></div>
+          <div class="grid-2">
+            <div class="field"><label for="pr-price">Preço (€)</label><input id="pr-price" name="price" inputmode="decimal" placeholder="12,50" required></div>
+            <div class="field"><label for="pr-original">Preço antes do desconto <span class="opt">(opcional)</span></label><input id="pr-original" name="originalPrice" inputmode="decimal" placeholder="15,00"></div>
+          </div>
+          <p class="hint">Com preço antes do desconto, o cliente vê o preço antigo riscado e a percentagem de desconto.</p>
+          <div class="field">
+            <label for="pr-stock">Stock <span class="opt">(unidades disponíveis)</span></label>
+            <input id="pr-stock" name="stock" inputmode="numeric" maxlength="4" placeholder="Em branco = sem limite" aria-describedby="h-stock">
+            <p class="hint" id="h-stock">Desce sozinho a cada reserva e volta a subir se a reserva for cancelada. Com 0, o produto aparece como "Esgotado".</p>
+          </div>
+          <label class="check-inline"><input type="checkbox" id="pr-active" checked> Visível na loja</label>
+          <p class="form-error" id="product-error" role="alert"></p>
+          <button type="submit" class="btn btn-primary" id="product-submit">Adicionar produto</button>
+          <button type="button" class="btn btn-ghost" id="product-cancel" hidden>Cancelar alteração</button>
+        </form>
+        <h2 class="panel-title">Produtos na loja</h2>
+        <ul id="products-admin" class="plain-list products-admin"></ul>
       </section>
 
       <!-- Horário -->

@@ -42,6 +42,44 @@ const KINDS = {
       '{assinatura}',
     ].join('\n'),
   },
+  order: {
+    label: 'Confirmação de reserva de produtos',
+    when: 'Enviado logo que o cliente reserva produtos na loja (só se deixar email).',
+    subject: 'Reserva de produtos recebida',
+    body: [
+      'Olá {nome},',
+      '',
+      'Recebemos a sua reserva de produtos na {loja}:',
+      '{produtos}',
+      'Total a pagar na loja: {total}',
+      '',
+      'Paga quando levantar. Avisamos assim que estiver pronto.',
+      '{morada}',
+      'Alguma dúvida? Contacte-nos: {contacto}.',
+      '',
+      'Até breve,',
+      '{assinatura}',
+    ].join('\n'),
+  },
+  order_ready: {
+    label: 'Produtos prontos a levantar',
+    when: 'Enviado quando o barbeiro toca em "Está pronto" numa reserva de produtos (só se o cliente deixou email).',
+    subject: 'Os seus produtos estão prontos a levantar',
+    body: [
+      'Olá {nome},',
+      '',
+      'A sua reserva já está embalada e pronta a levantar na {loja}:',
+      '{produtos}',
+      'Total a pagar na loja: {total}',
+      '',
+      'Pode passar quando quiser, dentro do horário da loja.',
+      '{morada}',
+      'Alguma dúvida? Contacte-nos: {contacto}.',
+      '',
+      'Até já,',
+      '{assinatura}',
+    ].join('\n'),
+  },
   review: {
     label: 'Pedido de avaliação no Google',
     when: 'Enviado umas horas depois da visita, só uma vez a cada cliente.',
@@ -77,6 +115,8 @@ const VARIABLES = [
   ['{assinatura}', 'Assinatura (nome do barbeiro e da barbearia)'],
   ['{link_avaliacao}', 'Link para deixar avaliação no Google (só no pedido de avaliação)'],
   ['{link_gerir}', 'Link para o cliente cancelar ou mudar a hora da marcação'],
+  ['{produtos}', 'Lista de produtos reservados (só na confirmação de reserva de produtos)'],
+  ['{total}', 'Total da reserva de produtos'],
 ];
 
 const REMINDER_HOURS = [2, 3, 6, 12, 24, 48];
@@ -190,6 +230,21 @@ function manageUrl(row, cfg = config) {
   return `${cfg.baseUrl}/marcar?gerir=${encodeURIComponent(row.manage_token)}`;
 }
 
+/** Valores das variáveis para uma reserva de produtos (a que o presentOrder devolve). */
+function variablesForOrder(order, { cfg = config } = {}) {
+  const name = String(order.customerName || '').trim();
+  return {
+    nome: name.split(/\s+/)[0] || name,
+    nome_completo: name,
+    produtos: order.items.map((i) => `${i.qty}× ${i.name} (${i.totalLabel})`).join('\n'),
+    total: order.totalLabel,
+    loja: cfg.shopName,
+    morada: cfg.shopAddress || '',
+    contacto: cfg.shopContact || (cfg.replyTo ? 'basta responder a este email' : cfg.shopName),
+    assinatura: cfg.barberName ? `${cfg.barberName}, ${cfg.shopName}` : cfg.shopName,
+  };
+}
+
 /** Valores das variáveis para uma marcação (linha da BD). */
 function variablesFor(row, { now = new Date(), reviewUrl = config.googleReviewUrl, cfg = config } = {}) {
   const l = time.toLocalParts(row.start_at);
@@ -238,7 +293,7 @@ function render({ subject, body }, vars, { footer = null } = {}) {
       const n = m[1];
       if (n === 'link_avaliacao' && vars.link_avaliacao) out += `<a href="${escapeHtml(vars.link_avaliacao)}">Deixar avaliação no Google</a>`;
       else if (n === 'link_gerir' && vars.link_gerir) out += `<a href="${escapeHtml(vars.link_gerir)}">Alterar ou cancelar a marcação</a>`;
-      else out += escapeHtml(value(n));
+      else out += escapeHtml(value(n)).replace(/\n/g, '<br>');
       last = m.index + m[0].length;
     }
     return out + escapeHtml(line.slice(last));
@@ -255,4 +310,4 @@ ${footer ? `<p style="margin:24px 0 0;font-size:12px;color:#888;">${footer.html}
   return { subject: subj, text: footer ? `${text}\n\n--\n${footer.text}` : text, html };
 }
 
-module.exports = { KINDS, VARIABLES, REMINDER_HOURS, DEFAULT_REMINDER_HOURS, get, getAll, update, reset, render, variablesFor, whenLabel, escapeHtml, manageUrl };
+module.exports = { KINDS, VARIABLES, REMINDER_HOURS, DEFAULT_REMINDER_HOURS, get, getAll, update, reset, render, variablesFor, variablesForOrder, whenLabel, escapeHtml, manageUrl };

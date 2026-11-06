@@ -151,7 +151,22 @@ async function notifyClientChange(db, row, kind, old, opts = {}) {
   }
 }
 
+/** Reserva de produtos para levantar na loja. Nunca lança. */
+async function notifyProductOrder(db, order, opts = {}) {
+  try {
+    return await sendToAll(db, {
+      title: 'Reserva de produtos',
+      body: `${order.customerName} (${order.customerPhone}) – ${order.items.map((i) => `${i.qty}× ${i.name}`).join(', ')} – ${order.totalLabel}`,
+      url: config.adminPath, tag: `produtos-${order.id}`,
+    }, { ...opts, kind: 'product_order' });
+  } catch (e) {
+    console.error('[Push] Erro inesperado:', e);
+    return { status: 'failed', sent: 0, failed: 0, removed: 0 };
+  }
+}
+
 module.exports = {
+  notifyProductOrder,
   isConfigured, validateSubscription, isAllowedPushHost, saveSubscription, removeSubscription, countSubscriptions,
   sendToAll, newBookingPayload, notifyNewBooking, clientChangePayload, notifyClientChange,
 };

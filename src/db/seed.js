@@ -12,7 +12,7 @@ const SERVICES = [
   { name: 'Clássico / Fade', duration_min: 40, price_cents: 1250 },
   { name: 'Cabelo e Barba', duration_min: 60, price_cents: 1800 },
   { name: 'Limpeza Profunda', duration_min: 30, price_cents: 2000 },
-  { name: 'Depilação a Cera', duration_min: 15, price_cents: 1000 },
+  { name: 'Depilação a cera (3 zonas)', duration_min: 15, price_cents: 1000 },
 ];
 
 // Ter, Qui e Sex 14:00–19:00 · Qua 14:00–18:00 · Sáb 09:00–18:00 · Dom e Seg fechado (sem pausas)

@@ -66,6 +66,10 @@ function createApp({ db }) {
     });
   }
 
+  // Produtos (até 6 fotos) e a foto do topo levam fotos já reduzidas no browser; o resto dos pedidos é pequeno.
+  // (As funções do Netlify aceitam pedidos até 6 MB.)
+  app.use('/api/admin/products', express.json({ limit: '5mb' }));
+  app.use('/api/admin/site-photo', express.json({ limit: '1.5mb' }));
   app.use(express.json({ limit: '10kb' }));
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(cookieParser());
@@ -77,6 +81,10 @@ function createApp({ db }) {
   const dbStore = (name) => ({ store: new DbRateLimitStore(db, name) });
   app.use('/api/bookings', limiter(60, 10, 'Demasiadas marcações a partir desta ligação. Tente mais tarde ou contacte a barbearia.', {
     ...dbStore('bookings'),
+    skip: (req) => req.method !== 'POST',
+  }));
+  app.use('/api/product-orders', limiter(60, 10, 'Demasiadas reservas a partir desta ligação. Tente mais tarde ou contacte a loja.', {
+    ...dbStore('product-orders'),
     skip: (req) => req.method !== 'POST',
   }));
   app.use('/api/admin/login', limiter(15, 10, 'Demasiadas tentativas de login. Aguarde 15 minutos.', { skipSuccessfulRequests: true, ...dbStore('login') }));
@@ -116,6 +124,10 @@ function createApp({ db }) {
   app.get(['/marcar', '/marcar/'], (req, res) => {
     res.set('Cache-Control', 'no-cache');
     res.sendFile(path.join(ROOT, 'public', 'marcar.html'));
+  });
+  app.get(['/produtos', '/produtos/'], (req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(ROOT, 'public', 'produtos.html'));
   });
   // O service worker nunca pode ficar em cache, senão as atualizações não chegam aos telemóveis.
   app.get('/sw.js', (req, res) => {

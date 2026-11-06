@@ -393,7 +393,7 @@
     const f = form.elements;
     const client = {
       name: f.name.value.trim(), email: f.email.value.trim(), phone: f.phone.value.trim(),
-      consent: f.consent.checked, website: f.website.value,
+      consent: f.consent.checked, website: f.nao_preencher.value,
     };
     const btn = $('#booking-submit');
     btn.disabled = true;
@@ -582,8 +582,9 @@
     csrfToken = on ? token : null;
     $('#main-tabs').hidden = !on;
     if (!on) { adm.knownIds = null; adm.newIds.clear(); currentPanel = 'agenda'; } // ao voltar a entrar, abre na Agenda
-    // Link do cliente para gerir a marcação: fica sempre nessa página, mesmo com sessão do barbeiro aberta
-    if (state.manage && !IS_BARBER_PAGE) { $('#main-tabs').hidden = true; return; }
+    // Página dos clientes (/marcar): mostra sempre a marcação, mesmo com a sessão da gestão aberta neste
+    // telemóvel. A gestão só abre no endereço do barbeiro.
+    if (!IS_BARBER_PAGE) { $('#main-tabs').hidden = true; return; }
     if (!on && IS_BARBER_PAGE) {
       // Página do barbeiro sem sessão: só o pedido de palavra-passe
       $('#view-book').hidden = true;
@@ -648,8 +649,8 @@
     if (saved && /^[a-z]+$/.test(saved) && document.getElementById(`panel-${saved}`)) currentPanel = saved;
   } catch { /* ignorar */ }
   // Secções que vivem dentro das Definições (roda dentada no topo)
-  const SETTINGS_PANELS = ['settings', 'billing', 'services', 'hours', 'notifications', 'emails', 'account'];
-  const PANEL_TITLES = { settings: 'Definições', billing: 'Faturação', services: 'Serviços', hours: 'Horário e regras', notifications: 'Notificações', emails: 'Emails aos clientes', account: 'Conta e segurança' };
+  const SETTINGS_PANELS = ['settings', 'billing', 'services', 'site', 'products', 'hours', 'notifications', 'emails', 'account'];
+  const PANEL_TITLES = { settings: 'Definições', billing: 'Faturação', services: 'Serviços', site: 'Página inicial', products: 'Produtos', hours: 'Horário e regras', notifications: 'Notificações', emails: 'Emails aos clientes', account: 'Conta e segurança' };
 
   function showPanel(name) {
     if (name !== 'manual' && adm.editing) endEdit();
@@ -665,7 +666,7 @@
       if (t.dataset.panel === name) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     $$('#view-admin .panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
-    ({ agenda: loadAgenda, manual: initManual, clients: loadClients, blocks: loadBlocks, services: loadServicesAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, emails: loadEmails, billing: () => { setBillingView('summary'); loadBilling(); }, settings: loadWaReviewsToggle })[name]();
+    ({ agenda: loadAgenda, manual: initManual, clients: loadClients, blocks: loadBlocks, services: loadServicesAdmin, site: loadSiteAdmin, products: loadProductsAdmin, hours: loadHours, account: () => { resetPasswordForm(); loadTwofa(); }, notifications: () => { refreshPushCard(); loadNotifLog(1); }, emails: loadEmails, billing: () => { setBillingView('summary'); loadBilling(); }, settings: loadWaReviewsToggle })[name]();
     window.scrollTo(0, 0);
   }
 
@@ -971,6 +972,7 @@
   async function loadAgenda({ silent = false } = {}) {
     if (!silent) refreshPushCard();
     loadReviewRequests();
+    loadOrders();
     const today = state.config.today;
     adm.anchor = adm.anchor || today;
     let from;
@@ -1436,7 +1438,7 @@
       notifPage = r.page;
       if (!notifications.length) { box.replaceChildren(el('p', { class: 'muted small' }, 'Ainda sem notificações.')); return; }
       const STATUS = { sent: 'enviado', failed: 'falhou', console: 'só consola' };
-      const KIND = { new_booking: 'Nova marcação → barbeiro', review_request: 'Pedido de review', test: 'Teste de notificação', client_cancel: 'Cliente cancelou', client_reschedule: 'Cliente mudou a hora', confirm: 'Confirmação ao cliente', reminder: 'Lembrete ao cliente' };
+      const KIND = { new_booking: 'Nova marcação → barbeiro', review_request: 'Pedido de review', test: 'Teste de notificação', client_cancel: 'Cliente cancelou', product_order: 'Reserva de produtos', client_reschedule: 'Cliente mudou a hora', confirm: 'Confirmação ao cliente', order: 'Confirmação de reserva de produtos', order_ready: 'Produtos prontos a levantar', reminder: 'Lembrete ao cliente' };
       const CHANNEL = { whatsapp: 'WhatsApp', email: 'email', push: 'app' };
       box.replaceChildren(el('table', {},
         el('thead', {}, el('tr', {}, el('th', {}, 'Quando'), el('th', {}, 'Tipo'), el('th', {}, 'Estado'))),
@@ -1592,6 +1594,336 @@
         $('#manual-error').textContent = e.data && e.data.fields ? Object.values(e.data.fields).join(' ') : e.message;
       }
     }
+  }
+
+  /* ---------- Produtos reservados (Agenda) ---------- */
+  async function loadOrders() {
+    const card = $('#orders-card');
+    try {
+      const { orders } = await api('/api/admin/product-orders');
+      card.hidden = !orders.length;
+      $('#orders-count').textContent = orders.length || '';
+      $('#orders-list').replaceChildren(...orders.map((o) => el('li', { class: 'review-item order-item' },
+        el('div', { class: 'review-who' },
+          el('strong', {}, o.customerName, ' · ', o.totalLabel),
+          el('span', { class: 'muted small' }, o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')),
+          el('span', { class: 'muted small' }, `Reservado a ${o.createdLabel}`,
+            o.customerPhone ? [' · ☎ ', el('a', { href: `tel:+351${o.customerPhone}` }, o.customerPhone)] : null),
+          o.ready ? el('span', { class: 'badge badge-ready' }, o.customerEmail ? 'Pronto · email enviado' : 'Pronto') : null),
+        el('div', { class: 'review-actions' },
+          // Quando está embalado: o cliente que deixou email recebe o aviso
+          el('button', {
+            type: 'button', class: `btn btn-small ${o.ready ? 'btn-ghost' : 'btn-primary'}`,
+            title: o.customerEmail ? 'Envia um email ao cliente' : 'O cliente não deixou email: avise por WhatsApp ou telefone',
+            onclick: () => setOrderStatus(o, 'ready'),
+          }, o.ready ? (o.customerEmail ? 'Reenviar aviso' : 'Pronto ✓') : 'Está pronto'),
+          o.whatsappReady ? el('a', { class: 'btn btn-small btn-ghost', href: o.whatsappReady, target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp: está pronto') : null,
+          el('button', { type: 'button', class: `btn btn-small ${o.ready ? 'btn-primary' : 'btn-ghost'}`, onclick: () => setOrderStatus(o, 'done') }, 'Entregue'),
+          el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => setOrderStatus(o, 'cancelled') }, 'Cancelar')))));
+    } catch { card.hidden = true; }
+  }
+
+  async function setOrderStatus(o, status) {
+    if (status === 'cancelled') {
+      const ok = await askConfirm({ title: 'Cancelar a reserva?', text: `${o.customerName} · ${o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}. O cliente não é avisado automaticamente.`, ok: 'Sim, cancelar' });
+      if (!ok) return;
+    }
+    try {
+      const r = await api(`/api/admin/product-orders/${o.id}`, { method: 'PUT', body: { status } });
+      if (status === 'ready') {
+        toast(r.email === 'sent' ? `Email enviado a ${o.customerName}.`
+          : r.email === 'failed' ? 'Marcado como pronto, mas o email falhou. Avise o cliente por WhatsApp.'
+            : r.email === 'skipped' && o.customerEmail ? 'Marcado como pronto. O email "Produtos prontos" está desligado nas Definições.'
+              : 'Marcado como pronto. O cliente não deixou email: avise por WhatsApp ou telefone.', r.email === 'failed');
+      } else toast(status === 'done' ? 'Reserva entregue.' : 'Reserva cancelada.');
+      loadOrders();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  /* ---------- Produtos (Definições) ---------- */
+  // photos: as fotos do formulário, pela ordem ({ id, url } já guardadas ou { data } novas)
+  const prod = { list: [], editing: null, photos: [] };
+
+  async function loadProductsAdmin() {
+    const box = $('#products-admin');
+    if (!prod.editing) renderProductPhotos();
+    try {
+      prod.list = (await api('/api/admin/products')).products;
+      renderProductsAdmin();
+    } catch (e) { box.replaceChildren(el('li', { class: 'form-error' }, e.message)); }
+  }
+
+  function renderProductsAdmin() {
+    const box = $('#products-admin');
+    if (!prod.list.length) {
+      box.replaceChildren(el('li', { class: 'muted small' }, 'Ainda sem produtos. Adicione o primeiro acima.'));
+      return;
+    }
+    box.replaceChildren(...prod.list.map((p, i) => el('li', { class: `product-row${p.active ? '' : ' inactive'}` },
+      p.photoUrl ? el('img', { class: 'product-thumb', src: p.photoUrl, alt: '', width: 56, height: 56 }) : el('span', { class: 'product-thumb product-nophoto', 'aria-hidden': 'true' }, p.name.charAt(0)),
+      el('div', { class: 'product-row-main' },
+        el('strong', {}, p.name, p.active ? null : el('span', { class: 'badge badge-warn' }, 'escondido')),
+        el('span', { class: 'muted small' }, p.originalPriceLabel ? `${p.priceLabel} (antes ${p.originalPriceLabel}, -${p.discountPercent}%)` : p.priceLabel),
+        // Stock: sem limite, esgotado (a vermelho) ou poucas unidades (aviso)
+        p.stock == null ? el('span', { class: 'muted small' }, 'Stock: sem limite')
+          : el('span', { class: `stock-line${p.stock === 0 ? ' out' : p.stock <= 3 ? ' low' : ''}` }, p.stock === 0 ? 'Esgotado' : `Stock: ${p.stock} ${p.stock === 1 ? 'unidade' : 'unidades'}${p.stock <= 3 ? ' · a acabar' : ''}`)),
+      el('div', { class: 'product-row-actions' },
+        el('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Subir ${p.name}`, disabled: i === 0, onclick: () => moveProduct(i, -1) }, '↑'),
+        el('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Descer ${p.name}`, disabled: i === prod.list.length - 1, onclick: () => moveProduct(i, 1) }, '↓'),
+        el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => editProduct(p) }, 'Editar'),
+        el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => removeProduct(p) }, 'Apagar')))));
+  }
+
+  const MAX_PRODUCT_PHOTOS = 6;
+
+  /** Galeria do formulário: miniaturas com "Principal" (passa para primeira) e "Tirar". */
+  function renderProductPhotos() {
+    const box = $('#pr-photos');
+    box.replaceChildren(...prod.photos.map((ph, i) => el('li', { class: `photo-tile${i === 0 ? ' main' : ''}` },
+      el('img', { src: ph.url || ph.data, alt: `Foto ${i + 1}`, width: 96, height: 96 }),
+      i === 0 ? el('span', { class: 'photo-main-tag' }, 'Principal') : el('button', {
+        type: 'button', class: 'photo-tile-btn', title: 'Passar a foto principal', 'aria-label': `Passar a foto ${i + 1} a principal`,
+        onclick: () => { prod.photos.unshift(prod.photos.splice(i, 1)[0]); renderProductPhotos(); },
+      }, '★'),
+      el('button', {
+        type: 'button', class: 'photo-tile-btn photo-tile-del', 'aria-label': `Tirar a foto ${i + 1}`,
+        onclick: () => { prod.photos.splice(i, 1); renderProductPhotos(); },
+      }, '✕'))));
+    if (!prod.photos.length) box.replaceChildren(el('li', { class: 'photo-empty' }, 'Sem fotos'));
+    const full = prod.photos.length >= MAX_PRODUCT_PHOTOS;
+    $('#pr-photo-add').hidden = full;
+    $('#pr-photo-add').textContent = prod.photos.length ? 'Adicionar mais fotos' : 'Adicionar fotos';
+  }
+
+  function resetProductForm() {
+    prod.editing = null;
+    prod.photos = [];
+    $('#product-form').reset();
+    $('#pr-active').checked = true;
+    renderProductPhotos();
+    $('#product-error').textContent = '';
+    $('#product-form-title').textContent = 'Novo produto';
+    $('#product-submit').textContent = 'Adicionar produto';
+    $('#product-cancel').hidden = true;
+  }
+
+  const centsToInput = (c) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
+
+  function editProduct(p) {
+    resetProductForm();
+    prod.editing = p;
+    $('#pr-name').value = p.name;
+    $('#pr-desc').value = p.description || '';
+    $('#pr-price').value = centsToInput(p.priceCents);
+    $('#pr-original').value = centsToInput(p.originalPriceCents);
+    $('#pr-stock').value = p.stock == null ? '' : p.stock;
+    $('#pr-active').checked = p.active;
+    prod.photos = (p.photoItems || []).map((ph) => ({ id: ph.id, url: ph.url }));
+    renderProductPhotos();
+    $('#product-form-title').textContent = 'Editar produto';
+    $('#product-submit').textContent = 'Guardar alterações';
+    $('#product-cancel').hidden = false;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /** Reduz a foto no telemóvel (máx. `max` px, WebP ou JPEG) antes de a enviar. */
+  function shrinkPhoto(file, max = 1000) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Não foi possível ler a foto.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Esse ficheiro não é uma imagem que o browser consiga abrir.'));
+        img.onload = () => {
+          const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.naturalWidth * scale);
+          c.height = Math.round(img.naturalHeight * scale);
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          let url = c.toDataURL('image/webp', 0.82);
+          if (!url.startsWith('data:image/webp')) url = c.toDataURL('image/jpeg', 0.85);
+          resolve(url);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function pickProductPhoto(ev) {
+    const files = [...(ev.target.files || [])];
+    ev.target.value = '';
+    $('#product-error').textContent = '';
+    const room = MAX_PRODUCT_PHOTOS - prod.photos.length;
+    if (files.length > room) $('#product-error').textContent = `Só cabem mais ${room} foto${room === 1 ? '' : 's'} (máximo ${MAX_PRODUCT_PHOTOS} por produto).`;
+    for (const file of files.slice(0, room)) {
+      try {
+        prod.photos.push({ data: await shrinkPhoto(file) });
+        renderProductPhotos();
+      } catch (e) { $('#product-error').textContent = e.message; }
+    }
+  }
+
+  async function submitProduct(ev) {
+    ev.preventDefault();
+    $('#product-error').textContent = '';
+    const body = {
+      name: $('#pr-name').value, description: $('#pr-desc').value, price: $('#pr-price').value,
+      originalPrice: $('#pr-original').value, stock: $('#pr-stock').value, active: $('#pr-active').checked,
+      // A lista completa, pela ordem: as fotos já guardadas vão só pelo número, as novas com a imagem
+      photos: prod.photos.map((ph) => (ph.id ? { id: ph.id } : { data: ph.data })),
+    };
+    const btn = $('#product-submit');
+    btn.disabled = true;
+    try {
+      if (prod.editing) await api(`/api/admin/products/${prod.editing.id}`, { method: 'PUT', body });
+      else await api('/api/admin/products', { method: 'POST', body });
+      toast(prod.editing ? 'Produto guardado.' : 'Produto adicionado à loja.');
+      resetProductForm();
+      loadProductsAdmin();
+    } catch (e) {
+      $('#product-error').textContent = e.message;
+    } finally { btn.disabled = false; }
+  }
+
+  async function removeProduct(p) {
+    const ok = await askConfirm({ title: 'Apagar este produto?', text: `${p.name} deixa de aparecer na loja. As reservas já feitas não mudam. Se for só por uns tempos, edite e desligue "Visível na loja".`, ok: 'Sim, apagar' });
+    if (!ok) return;
+    try {
+      await api(`/api/admin/products/${p.id}`, { method: 'DELETE' });
+      if (prod.editing && prod.editing.id === p.id) resetProductForm();
+      toast('Produto apagado.');
+      loadProductsAdmin();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function moveProduct(i, delta) {
+    const ids = prod.list.map((p) => p.id);
+    [ids[i], ids[i + delta]] = [ids[i + delta], ids[i]];
+    try {
+      prod.list = (await api('/api/admin/products/order', { method: 'PUT', body: { ids } })).products;
+      renderProductsAdmin();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  /* ---------- Página inicial: foto do topo e avaliações (Definições) ---------- */
+  const DEFAULT_HERO = '/img/loja/a-cortar.webp';
+  const rev = { list: [], editing: null };
+
+  async function loadSiteAdmin() {
+    $('#site-hero-error').textContent = '';
+    try {
+      const [{ heroPhotoUrl }, r] = await Promise.all([api('/api/info'), api('/api/admin/reviews')]);
+      showHeroPreview(heroPhotoUrl);
+      rev.list = r.reviews;
+      $('#rv-google-status').textContent = r.googleReviewUrl
+        ? 'O botão "Avaliar no Google" aparece por baixo do carrossel.'
+        : 'Falta configurar o link de avaliação do Google (GOOGLE_REVIEW_URL): sem ele o botão "Avaliar no Google" não aparece.';
+      renderReviewsAdmin();
+    } catch (e) { $('#site-hero-error').textContent = e.message; }
+  }
+
+  function showHeroPreview(url) {
+    $('#site-hero-preview').src = url || DEFAULT_HERO;
+    $('#site-hero-reset').hidden = !url;
+  }
+
+  async function pickHeroPhoto(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    $('#site-hero-error').textContent = '';
+    try {
+      const photo = await shrinkPhoto(file, 1400);
+      const { photos } = await api('/api/admin/site-photo/hero', { method: 'PUT', body: { photo } });
+      showHeroPreview(photos.hero);
+      toast('Foto do topo trocada.');
+    } catch (e) { $('#site-hero-error').textContent = e.message; }
+  }
+
+  async function resetHeroPhoto() {
+    const ok = await askConfirm({ title: 'Repor a foto original?', text: 'A página inicial volta a mostrar a foto original do site.', ok: 'Sim, repor', danger: false });
+    if (!ok) return;
+    try {
+      const { photos } = await api('/api/admin/site-photo/hero', { method: 'DELETE' });
+      showHeroPreview(photos.hero);
+      toast('Foto original reposta.');
+    } catch (e) { toast(e.message, true); }
+  }
+
+  const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+  function renderReviewsAdmin() {
+    const box = $('#reviews-admin');
+    if (!rev.list.length) {
+      box.replaceChildren(el('li', { class: 'muted small' }, 'Ainda sem avaliações. Enquanto não houver, o carrossel não aparece na página inicial.'));
+      return;
+    }
+    box.replaceChildren(...rev.list.map((r, i) => el('li', { class: 'review-row' },
+      el('div', { class: 'review-row-main' },
+        el('strong', {}, r.author, ' ', el('span', { class: 'review-stars', 'aria-label': `${r.rating} estrelas` }, stars(r.rating))),
+        el('span', { class: 'muted small' }, r.text)),
+      el('div', { class: 'product-row-actions' },
+        el('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Subir', disabled: i === 0, onclick: () => moveReview(i, -1) }, '↑'),
+        el('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Descer', disabled: i === rev.list.length - 1, onclick: () => moveReview(i, 1) }, '↓'),
+        el('button', { type: 'button', class: 'btn btn-small btn-ghost', onclick: () => editReview(r) }, 'Editar'),
+        el('button', { type: 'button', class: 'btn btn-small btn-danger', onclick: () => removeReview(r) }, 'Apagar')))));
+  }
+
+  function resetReviewForm() {
+    rev.editing = null;
+    $('#review-form').reset();
+    $('#review-error').textContent = '';
+    $('#review-submit').textContent = 'Adicionar avaliação';
+    $('#review-cancel').hidden = true;
+  }
+
+  function editReview(r) {
+    rev.editing = r;
+    $('#rv-author').value = r.author;
+    $('#rv-rating').value = String(r.rating);
+    $('#rv-text').value = r.text;
+    $('#review-submit').textContent = 'Guardar alterações';
+    $('#review-cancel').hidden = false;
+    $('#review-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function submitReview(ev) {
+    ev.preventDefault();
+    $('#review-error').textContent = '';
+    const body = { author: $('#rv-author').value, rating: Number($('#rv-rating').value), text: $('#rv-text').value };
+    try {
+      if (rev.editing) await api(`/api/admin/reviews/${rev.editing.id}`, { method: 'PUT', body });
+      else await api('/api/admin/reviews', { method: 'POST', body });
+      toast(rev.editing ? 'Avaliação guardada.' : 'Avaliação adicionada à página inicial.');
+      resetReviewForm();
+      rev.list = (await api('/api/admin/reviews')).reviews;
+      renderReviewsAdmin();
+    } catch (e) { $('#review-error').textContent = e.message; }
+  }
+
+  async function removeReview(r) {
+    const ok = await askConfirm({ title: 'Apagar esta avaliação?', text: `A avaliação de ${r.author} deixa de aparecer na página inicial. (No Google fica tudo igual.)`, ok: 'Sim, apagar' });
+    if (!ok) return;
+    try {
+      await api(`/api/admin/reviews/${r.id}`, { method: 'DELETE' });
+      if (rev.editing && rev.editing.id === r.id) resetReviewForm();
+      rev.list = rev.list.filter((x) => x.id !== r.id);
+      renderReviewsAdmin();
+      toast('Avaliação apagada.');
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function moveReview(i, delta) {
+    const ids = rev.list.map((r) => r.id);
+    [ids[i], ids[i + delta]] = [ids[i + delta], ids[i]];
+    try {
+      rev.list = (await api('/api/admin/reviews/order', { method: 'PUT', body: { ids } })).reviews;
+      renderReviewsAdmin();
+    } catch (e) { toast(e.message, true); }
   }
 
   /* ---------- Clientes ---------- */
@@ -1995,7 +2327,7 @@
       $('#emails-status').textContent = data.emailConfigured
         ? 'Os emails saem sozinhos para os clientes que deixam email. Ligue ou desligue cada um.'
         : 'Atenção: o envio de emails ainda não está configurado neste site, por isso nada é enviado.';
-      list.replaceChildren(...['confirm', 'reminder', 'review'].map((k) => emailCard(data.items[k], data)));
+      list.replaceChildren(...['confirm', 'reminder', 'order', 'order_ready', 'review'].map((k) => emailCard(data.items[k], data)));
     } catch (e) { list.replaceChildren(el('p', { class: 'form-error' }, e.message)); }
   }
 
@@ -2194,6 +2526,13 @@
       cli.timer = setTimeout(() => { cli.q = ev.target.value.trim(); loadClients(); }, 250);
     });
     $('#clients-more').addEventListener('click', () => { cli.shown += 20; renderClients(); });
+    $('#product-form').addEventListener('submit', submitProduct);
+    $('#site-hero-file').addEventListener('change', pickHeroPhoto);
+    $('#site-hero-reset').addEventListener('click', resetHeroPhoto);
+    $('#review-form').addEventListener('submit', submitReview);
+    $('#review-cancel').addEventListener('click', resetReviewForm);
+    $('#product-cancel').addEventListener('click', resetProductForm);
+    $('#pr-photo').addEventListener('change', pickProductPhoto);
     $('#m-date').addEventListener('change', loadManualSlots);
     $('#block-form').addEventListener('submit', submitBlock);
     $$('#block-form [name="kind"]').forEach((r) => r.addEventListener('change', syncBlockKind));
