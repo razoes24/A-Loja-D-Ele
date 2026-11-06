@@ -347,6 +347,6 @@
     loadServices();
     loadInfo();
     loadHomeProducts();
-    autoplayWhenVisible(document.querySelector('.skin-video'));
+    document.querySelectorAll('.skin-video, .story-video').forEach(autoplayWhenVisible);
   });
 })();

@@ -1190,3 +1190,8 @@ body.light .stock-line.low { color: #a8672a; }
 .review-card-home.is-placeholder { border-style: dashed; background: rgba(255, 252, 246, .6); }
 .review-card-home.is-placeholder blockquote p { color: var(--muted); }
 .review-card-home.is-placeholder figcaption { font-weight: 600; opacity: .7; }
+
+/* Vídeo da loja: horizontal (16:9) também no telemóvel */
+.story-video { aspect-ratio: 16 / 9; height: auto; }
+
+.story-video { background: #000; object-fit: contain; }
