@@ -9,7 +9,6 @@ npm-debug.log*
 .DS_Store
 dist/
 .netlify/
-.claude/
 .env.*
 !.env.example
 capturas/
